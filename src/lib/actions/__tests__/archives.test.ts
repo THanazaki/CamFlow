@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/lib/db";
+import { loadHiddenShoots, loadShootArchive } from "@/lib/queries/archives";
 import { loadDashboard } from "@/lib/queries/dashboard";
+import { loadHistoryStats } from "@/lib/queries/stats";
 import { loadSuggestions } from "@/lib/queries/reservations";
 
 import {
   createShootHistory,
+  hideShootRecord,
   localToday,
+  restoreShootRecord,
   updateShootHistory,
   type ShootHistoryInput,
 } from "../archives";
@@ -215,5 +219,29 @@ describe('2人目以降のモデルのフリー確認', () => {
     await createShootHistory(USER, input({ extraModelNames: ['葵'], extraFreeModels: { 葵: 'new' } }))
     expect((await db.models.toArray()).filter((m) => m.name === '葵')).toHaveLength(2)
     expect(first.historyId).toBeTruthy()
+  })
+})
+
+describe('過去撮影の非表示', () => {
+  it('非表示にすると検索・統計・ダッシュボードの対象外になり、戻すと対象に戻る', async () => {
+    const { historyId } = await createShootHistory(USER, input())
+    await createShootHistory(USER, input({ modelName: '凛', shootDate: '2026-02-01' }))
+    const now = new Date('2026-06-15T12:00:00')
+
+    await hideShootRecord('history', historyId)
+    expect((await db.shoot_history.get(historyId))?.hidden_at).toBeTruthy()
+    expect((await loadShootArchive(now)).map((r) => r.id)).not.toContain(historyId)
+    expect((await loadHistoryStats(now)).models.map((m) => m.name)).toEqual(['凛'])
+    expect((await loadDashboard(now)).recent.map((r) => r.sourceId)).not.toContain(historyId)
+    expect((await loadHiddenShoots()).map((r) => r.id)).toEqual([historyId])
+
+    await restoreShootRecord('history', historyId)
+    expect((await db.shoot_history.get(historyId))?.hidden_at).toBeNull()
+    expect((await loadShootArchive(now)).map((r) => r.id)).toContain(historyId)
+    expect(await loadHiddenShoots()).toEqual([])
+  })
+
+  it('存在しない撮影・削除済みの撮影は非表示にできない', async () => {
+    await expect(hideShootRecord('history', 'nothing')).rejects.toThrow('撮影が見つかりません')
   })
 })

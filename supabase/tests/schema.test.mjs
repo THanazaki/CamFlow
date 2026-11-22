@@ -336,6 +336,25 @@ console.log('\n[7b] 撮影履歴と統合ビュー')
     : bad('論理削除の反映', JSON.stringify({ stats: deleted.rows[0], view: gone.rows[0] }))
   await db.exec(`update public.shoot_history set deleted_at = null where id = '${HIST}'`)
 
+  // 非表示にすると統合ビュー・モデル実績から外れ、戻すと元に戻る
+  await db.exec(`update public.shoot_history set hidden_at = now() where id = '${HIST}'`)
+  const hiddenStats = await db.query(
+    `select shot_count::int from public.v_model_stats where model_name = '白石ひかる'`,
+  )
+  const hiddenView = await db.query(
+    `select count(*)::int n from public.v_shoot_history_all where source = 'history'`,
+  )
+  hiddenStats.rows[0].shot_count === 0 && hiddenView.rows[0].n === 0
+    ? ok('非表示（hidden_at）が統計・統合ビューに反映される')
+    : bad('非表示の反映', JSON.stringify({ stats: hiddenStats.rows[0], view: hiddenView.rows[0] }))
+  await db.exec(`update public.shoot_history set hidden_at = null where id = '${HIST}'`)
+  const shownStats = await db.query(
+    `select shot_count::int from public.v_model_stats where model_name = '白石ひかる'`,
+  )
+  shownStats.rows[0].shot_count === 1
+    ? ok('非表示を戻すと統計に戻る')
+    : bad('非表示を戻す', JSON.stringify(shownStats.rows[0]))
+
   // 撮影履歴のあるモデルは物理削除できない
   await mustFail('撮影履歴のあるモデルを物理削除',
     `delete from public.models where id = 'b0000000-0000-4000-8000-000000000005'`)

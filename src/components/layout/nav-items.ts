@@ -66,7 +66,7 @@ export const NAV_ITEMS: NavItem[] = [
     ready: false,
     children: [
       { href: '/settings/notifications', label: '通知設定', ready: false },
-      { href: '/settings/account', label: 'アカウント設定', ready: false },
+      { href: '/settings/account', label: 'アカウント設定', ready: true },
       { href: '/settings/guide', label: '使い方ガイド', ready: true },
     ],
   },

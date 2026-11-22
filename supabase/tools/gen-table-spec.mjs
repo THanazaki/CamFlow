@@ -40,6 +40,7 @@ const COMMON_NOTES = {
   user_id: '所有者（`auth.users`）。RLS で本人の行だけに絞る',
   created_at: '作成日時',
   updated_at: '更新日時。サーバの書き込みでトリガが必ず上書きする（競合解決の基準）',
+  hidden_at: '非表示にした日時。入っていると過去の撮影の検索・統計・ダッシュボードの対象外。NULL に戻すと再び対象になる（論理削除とは別）',
   deleted_at: '論理削除の日時。一覧は `deleted_at is null` で絞る',
 }
 

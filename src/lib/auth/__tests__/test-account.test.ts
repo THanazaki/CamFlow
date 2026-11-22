@@ -5,6 +5,7 @@ import {
   findLocalAccount,
   isLocalAccountId,
   isTestAccountLogin,
+  localAccountName,
   TEST_ACCOUNT_ENABLED,
   TEST_ACCOUNT_USER_ID,
 } from '@/lib/auth/test-account'
@@ -46,5 +47,13 @@ describe('isLocalAccountId', () => {
     expect(isLocalAccountId(DEMO_ACCOUNT_USER_ID)).toBe(true)
     expect(isLocalAccountId('11111111-1111-4111-8111-111111111111')).toBe(false)
     expect(isLocalAccountId(null)).toBe(false)
+  })
+})
+
+describe('localAccountName', () => {
+  it('端末の中だけのアカウントの名前を返し、それ以外は null', () => {
+    expect(localAccountName(TEST_ACCOUNT_USER_ID)).toBe('test')
+    expect(localAccountName(DEMO_ACCOUNT_USER_ID)).toBe('show')
+    expect(localAccountName('11111111-1111-4111-8111-111111111111')).toBeNull()
   })
 })

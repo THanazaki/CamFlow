@@ -55,6 +55,7 @@
 - 定義は `src/components/layout/nav-items.ts`。
 - **サブメニューを持つ項目は親自体がページを持たない**（開閉トグル）。
   `/reservations` `/shoots` `/archives` `/stats` `/masters` `/settings` に対応するページは作らない。
+- `/archives/hidden`（非表示の過去撮影）はメニューに出さず、アカウント設定のボタンと詳細の「非表示」から開く。
 - 未実装の画面は「準備中」としてグレーアウトし、リンクにしない。
 - **画面の操作を変えたら `src/app/settings/guide/page.tsx`（使い方ガイド）の説明も直すこと。**
 
@@ -119,7 +120,7 @@
 
 | ビュー | 用途 |
 |---|---|
-| `v_shoot_history_all` | 過去の撮影の統合（撮影済みの枠＋遡及登録）。検索・一覧はこれ |
+| `v_shoot_history_all` | 過去の撮影の統合（撮影済みの枠＋遡及登録）。検索・一覧はこれ。**`hidden_at` のある行（非表示）は除く** |
 | `v_model_stats` | モデルの撮影実績。2系統を合算済み |
 | `v_session_costs` | 撮影イベントごとの支出合計 |
 | `v_pending_deliveries` | 未納品一覧。**運用フロー分のみ。遡及登録分は未対応** |
@@ -173,7 +174,7 @@
 - **開発サーバー起動**: `npm run dev`
 - **ビルド確認**: `npm run build`（Service Worker の生成を含む）
 - **オフライン動作確認**: `npm run build && npm start`（dev では SW が無効）
-- **テスト**: `npm test`（単体テスト359項目） / `npm run test:schema`（DBスキーマ154項目）
+- **テスト**: `npm test`（単体テスト366項目） / `npm run test:schema`（DBスキーマ157項目）
 - **型生成**: `npm run db:types`（要 Supabase ローカルスタック）
 
 ### 環境メモ

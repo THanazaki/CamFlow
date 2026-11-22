@@ -345,6 +345,7 @@ export async function loadDashboard(now: Date = new Date()): Promise<DashboardDa
   const recent: ShootSummary[] = [
     ...live
       .filter((s) => {
+        if (s.hidden_at) return false
         if (s.shoot_status === 'shot') return true
         const status = sessionMap.get(s.session_id)?.status
         return (status === 'confirmed' || status === 'done') && isSlotFinished(s, now)
@@ -371,7 +372,7 @@ export async function loadDashboard(now: Date = new Date()): Promise<DashboardDa
           },
         ]
       }),
-    ...histories.map((h) => ({
+    ...histories.filter((h) => !h.hidden_at).map((h) => ({
       source: 'history' as const,
       sourceId: h.id,
       shootDate: h.shoot_date,

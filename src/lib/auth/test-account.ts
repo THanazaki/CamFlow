@@ -55,6 +55,11 @@ export function isLocalAccountId(userId: string | null | undefined): boolean {
   return LOCAL_ACCOUNTS.some((a) => a.id === userId)
 }
 
+/** 端末の中だけのアカウントのアカウント名。該当しなければ null */
+export function localAccountName(userId: string | null | undefined): string | null {
+  return LOCAL_ACCOUNTS.find((a) => a.id === userId)?.email ?? null
+}
+
 /** テストアカウント（test / test）でのサインインか */
 export function isTestAccountLogin(
   email: string | undefined,

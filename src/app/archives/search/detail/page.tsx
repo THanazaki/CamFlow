@@ -5,8 +5,9 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useState } from 'react'
 
-import { deleteShootRecord } from '@/lib/actions/archives'
+import { deleteShootRecord, hideShootRecord } from '@/lib/actions/archives'
 
+import { ReauthDialog } from '@/components/auth/ReauthDialog'
 import { StorageUrlList } from '@/components/StorageUrlList'
 import { feePaymentTimingLabel } from '@/lib/fee-payment'
 import { placeCategoryLabel } from '@/lib/place-category'
@@ -27,6 +28,7 @@ function ShootDetail() {
   const source: ShootSource = params.get('source') === 'history' ? 'history' : 'slot'
   const id = params.get('id') ?? ''
   const [error, setError] = useState<string | null>(null)
+  const [reauthing, setReauthing] = useState(false)
   const record = useLiveQuery(() => loadShootRecord(source, id), [source, id], 'loading' as const)
 
   if (record === 'loading') {
@@ -83,6 +85,15 @@ function ShootDetail() {
           >
             編集
           </Link>
+          {!record.hiddenAt && (
+            <button
+              type="button"
+              onClick={() => setReauthing(true)}
+              className="tap-target border-border hover:bg-navy-50 rounded-md border px-4 py-2 text-sm dark:hover:bg-white/5"
+            >
+              非表示
+            </button>
+          )}
           <button
             type="button"
             onClick={onDelete}
@@ -93,6 +104,23 @@ function ShootDetail() {
         </div>
       </header>
       {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+      {record.hiddenAt && (
+        <p className="text-muted text-xs">
+          この撮影は非表示です（検索・統計の対象外）。戻すときは、アカウント設定の「非表示の過去撮影」から操作します。
+        </p>
+      )}
+      {reauthing && (
+        <ReauthDialog
+          title="再ログイン"
+          description="この撮影を非表示にします。本人確認のため、パスワードを入力してください。非表示にした撮影は検索・統計に出なくなり、非表示の一覧から戻せます。"
+          confirmLabel="非表示にする"
+          onCancel={() => setReauthing(false)}
+          onConfirmed={async () => {
+            await hideShootRecord(record.source, record.id)
+            router.replace('/archives/hidden')
+          }}
+        />
+      )}
 
       <dl className="bg-surface border-border divide-border divide-y rounded-lg border text-sm">
         <Row label="撮影会名">{record.title}</Row>

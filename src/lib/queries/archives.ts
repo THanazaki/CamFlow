@@ -40,6 +40,8 @@ export interface ShootRecord {
   organizerId: string | null
   /** 撮影イベントの単位。同じ session の枠は同じ値になる */
   eventKey: string
+  /** 非表示にした日時。null は表示中。非表示の撮影は検索・統計・ダッシュボードの対象外 */
+  hiddenAt: string | null
   /** 撮影が終わったか。終わるまで保存先ストレージURLは登録できない */
   finished: boolean
   storageUrls: string[]
@@ -196,6 +198,7 @@ function fromSlot(
     modelIds: models.map((m) => m.id),
     organizerId: session.organizer_id ?? null,
     eventKey: `session:${session.id}`,
+    hiddenAt: slot.hidden_at ?? null,
     finished: isSlotFinished(slot),
     storageUrls: slot.storage_urls ?? [],
     storagePath: slot.storage_path ?? null,
@@ -236,6 +239,7 @@ function fromHistory(
     modelIds: models.map((m) => m.id),
     organizerId: history.organizer_id ?? null,
     eventKey: `history:${history.id}`,
+    hiddenAt: history.hidden_at ?? null,
     finished: true,
     storageUrls: history.storage_urls ?? [],
     storagePath: history.storage_path ?? null,
@@ -281,17 +285,44 @@ export async function loadShootArchive(now: Date = new Date()): Promise<ShootRec
   const slotRecords = t.slots.flatMap((slot) => {
     const session = sessionMap.get(slot.session_id)
     if (!session || !isConfirmedSlot(slot, session)) return []
+    if (slot.hidden_at) return []
     if (slot.shoot_status !== 'shot' && slot.start_at >= nowIso) return []
     return [fromSlot(slot, session, modelsBySlot.get(slot.id) ?? [], venueMap)]
   })
   const historyRecords = t.histories
-    .filter((h) => !h.deleted_at)
+    .filter((h) => !h.deleted_at && !h.hidden_at)
     .map((h) => fromHistory(h, modelsByHistory.get(h.id) ?? [], venueMap, extraVenues.get(h.id) ?? []))
 
   return [...slotRecords, ...historyRecords].sort((a, b) => {
     const byDate = b.shootDate.localeCompare(a.shootDate)
     return byDate !== 0 ? byDate : (b.startTime ?? '').localeCompare(a.startTime ?? '')
   })
+}
+
+/**
+ * 非表示にした過去の撮影を、非表示にした新しい順に返す。
+ * 検索・統計の対象外だが、ここから戻せる（`restoreShootRecord`）。
+ */
+export async function loadHiddenShoots(): Promise<ShootRecord[]> {
+  const t = await loadTables()
+  const sessionMap = new Map(t.sessions.map((s) => [s.id, s]))
+  const venueMap = new Map(t.venues.map((v) => [v.id, v]))
+  const modelsBySlot = modelsBy(t.slotModels, 'slot_id', t.models, t.formerNames)
+  const modelsByHistory = modelsBy(t.historyModels, 'shoot_history_id', t.models, t.formerNames)
+  const extraVenues = extraVenueNamesBy(t)
+
+  const slotRecords = t.slots.flatMap((slot) => {
+    const session = sessionMap.get(slot.session_id)
+    if (!slot.hidden_at || !session || !isConfirmedSlot(slot, session)) return []
+    return [fromSlot(slot, session, modelsBySlot.get(slot.id) ?? [], venueMap)]
+  })
+  const historyRecords = t.histories
+    .filter((h) => !h.deleted_at && h.hidden_at)
+    .map((h) => fromHistory(h, modelsByHistory.get(h.id) ?? [], venueMap, extraVenues.get(h.id) ?? []))
+
+  return [...slotRecords, ...historyRecords].sort((a, b) =>
+    (b.hiddenAt ?? '').localeCompare(a.hiddenAt ?? ''),
+  )
 }
 
 /**
@@ -310,7 +341,7 @@ export async function loadUpcomingShoots(now: Date = new Date()): Promise<ShootR
       const session = sessionMap.get(slot.session_id)
       if (!session || !isConfirmedSlot(slot, session)) return []
       // loadShootArchive の条件のちょうど裏返し
-      if (slot.shoot_status === 'shot' || slot.start_at < nowIso) return []
+      if (slot.hidden_at || slot.shoot_status === 'shot' || slot.start_at < nowIso) return []
       return [fromSlot(slot, session, modelsBySlot.get(slot.id) ?? [], venueMap)]
     })
     .sort((a, b) => a.shootDate.localeCompare(b.shootDate))

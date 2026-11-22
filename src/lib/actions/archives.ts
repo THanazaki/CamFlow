@@ -218,3 +218,22 @@ export async function deleteShootRecord(source: 'slot' | 'history', id: string):
     .count()
   if (remaining === 0) await softDeleteRow('sessions', slot.session_id)
 }
+
+/**
+ * 過去の撮影を非表示にする。検索・統計・ダッシュボードの対象から外すだけで、データは消さない。
+ * 戻すときは restoreShootRecord。
+ */
+export async function hideShootRecord(source: 'slot' | 'history', id: string): Promise<void> {
+  await setHidden(source, id, new Date().toISOString())
+}
+
+/** 非表示にした撮影を、再び検索・統計の対象に戻す */
+export async function restoreShootRecord(source: 'slot' | 'history', id: string): Promise<void> {
+  await setHidden(source, id, null)
+}
+
+async function setHidden(source: 'slot' | 'history', id: string, hiddenAt: string | null) {
+  const row = source === 'history' ? await db.shoot_history.get(id) : await db.slots.get(id)
+  if (!row || row.deleted_at) throw new Error('撮影が見つかりませんでした')
+  await updateRow(source === 'history' ? 'shoot_history' : 'slots', id, { hidden_at: hiddenAt })
+}

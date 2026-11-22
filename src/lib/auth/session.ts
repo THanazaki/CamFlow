@@ -1,6 +1,6 @@
 import { clearLocalData, getMeta, setMeta } from '@/lib/db'
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase/client'
-import { DEMO_ACCOUNT_USER_ID } from '@/lib/auth/test-account'
+import { DEMO_ACCOUNT_USER_ID, isLocalAccountId, localAccountName } from '@/lib/auth/test-account'
 
 /**
  * 認証の唯一の境界。アプリ内で `supabase.auth` を直接触るのはこのファイルだけ。
@@ -184,6 +184,68 @@ export async function signOut(): Promise<void> {
   await clearLocalData()
   await setMeta(USER_ID_KEY, null)
   emit({ status: 'anonymous', user: null, offlineFallback: false })
+}
+
+/** パスワードの最小文字数（新規登録と同じ） */
+export const MIN_PASSWORD_LENGTH = 8
+
+/**
+ * 今サインインしているアカウントのパスワードを確かめる（再ログイン）。
+ * セッションは作り直さない（データも消さない）。合っていれば何も返さず、違えば例外を投げる。
+ * /api/auth のサインインと同じ検証を使うので、テスト・デモアカウントも同じ手順で確かめられる。
+ */
+export async function reauthenticate(password: string): Promise<void> {
+  if (!password) throw new Error('パスワードを入力してください')
+  const user = state.user
+  if (!user) throw new Error('サインインしていません')
+  // オフラインで復元したセッションはメールアドレスを持たない。端末の中だけのアカウントは名前から引ける
+  const email = user.email ?? localAccountName(user.id)
+  if (!email) {
+    throw new Error('メールアドレスを確認できません。オンラインで開き直してから、もう一度お試しください')
+  }
+
+  let res: Response
+  try {
+    res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'signin', email, password }),
+    })
+  } catch {
+    throw new Error('通信できないため確認できません。通信状態を確認してください')
+  }
+  const json = (await res.json().catch(() => ({}))) as { error?: string }
+  if (!res.ok) throw new Error(json.error ?? 'パスワードを確認できませんでした')
+}
+
+/**
+ * パスワードを変更する。現在のパスワードを確かめてから変更する。
+ * テスト・デモアカウントは Supabase のユーザーではないので変更できない。
+ */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  if (!state.user) throw new Error('サインインしていません')
+  if (isLocalAccountId(state.user.id)) {
+    throw new Error('テスト・デモアカウントのパスワードは変更できません')
+  }
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`新しいパスワードは${MIN_PASSWORD_LENGTH}文字以上にしてください`)
+  }
+  if (newPassword === currentPassword) {
+    throw new Error('新しいパスワードが現在のパスワードと同じです')
+  }
+  await reauthenticate(currentPassword)
+
+  const { error } = await getSupabase().auth.updateUser({ password: newPassword })
+  if (error) {
+    const m = error.message.toLowerCase()
+    if (m.includes('same') && m.includes('password')) {
+      throw new Error('新しいパスワードが現在のパスワードと同じです')
+    }
+    if (m.includes('password should be at least')) {
+      throw new Error('パスワードが短すぎます')
+    }
+    throw new Error(error.message)
+  }
 }
 
 /**
