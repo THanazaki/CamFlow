@@ -77,14 +77,19 @@ export function toTime(iso: string): string {
  * 撮影日の近い順。
  */
 export async function loadConfirmableReservations(): Promise<ConfirmableReservation[]> {
-  const [sessions, slots, slotModels, models, venues] = await Promise.all([
+  const [sessions, slots, slotModels, models, venues, organizers] = await Promise.all([
     db.sessions.toArray(),
     db.slots.toArray(),
     db.slot_models.toArray(),
     db.models.toArray(),
     db.venues.toArray(),
+    db.organizers.toArray(),
   ])
 
+  const organizerName = (id: string | null) => {
+    const o = id ? organizers.find((x) => x.id === id) : undefined
+    return o && !o.deleted_at ? o.name : ''
+  }
   const modelMap = new Map(models.map((m) => [m.id, m]))
   const venueMap = new Map(venues.map((v) => [v.id, v]))
   const liveSlots = slots.filter((s) => !s.deleted_at)
@@ -117,7 +122,8 @@ export async function loadConfirmableReservations(): Promise<ConfirmableReservat
       return {
         sessionId: session.id,
         label: `${session.session_date} ${session.title}${model ? ` / ${model.name}` : ''}`,
-        eventName: session.title,
+        // 撮影会名は撮影会マスタの名前。未入力の予約は紐づいていないので空（title はコンセプトなどの代わりの名前）
+        eventName: organizerName(session.organizer_id),
         shootCategory: session.shoot_category ?? DEFAULT_SHOOT_CATEGORY,
         modelName: model?.name ?? '',
         extraModelNames: slotModelList.slice(1).map((m) => m!.name),

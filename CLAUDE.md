@@ -178,7 +178,7 @@
 - **開発サーバー起動**: `npm run dev`
 - **ビルド確認**: `npm run build`（Service Worker の生成を含む）
 - **オフライン動作確認**: `npm run build && npm start`（dev では SW が無効）
-- **テスト**: `npm test`（単体テスト396項目） / `npm run test:schema`（DBスキーマ179項目）
+- **テスト**: `npm test`（単体テスト398項目） / `npm run test:schema`（DBスキーマ179項目）
 - **型生成**: `npm run db:types`（要 Supabase ローカルスタック）
 
 ### 環境メモ

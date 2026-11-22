@@ -281,7 +281,8 @@ export async function seedDemoData(userId: string, now: Date = new Date()): Prom
     const model = link ? await db.models.get(link.model_id) : undefined
     await confirm({
       fromSessionId: sessionId,
-      eventName: session?.title ?? '',
+      // 撮影会名は撮影会マスタの名前（撮影会名なしの予約は空のまま）
+      eventName: (session?.organizer_id ? (await db.organizers.get(session.organizer_id))?.name : undefined) ?? '',
       modelName: model?.name ?? '葵',
       shootDate: session?.session_date ?? dayOffset(now, 20),
     })

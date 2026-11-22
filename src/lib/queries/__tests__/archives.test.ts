@@ -5,6 +5,8 @@ import { updateModel } from '@/lib/actions/models'
 import { createReservation } from '@/lib/actions/reservations'
 import { confirmShoot, updateConfirmedShoot, type ShootConfirmInput } from '@/lib/actions/shoots'
 import { db } from '@/lib/db'
+import { loadConfirmableReservations } from '@/lib/queries/shoots'
+import { loadSuggestions } from '@/lib/queries/reservations'
 import {
   EMPTY_SHOOT_SEARCH,
   eventNameOf,
@@ -509,5 +511,60 @@ describe('モデルの登録時の名義', () => {
     })
 
     expect((await loadShootRecord('history', historyId))?.modelNames).toEqual(['葵'])
+  })
+})
+
+describe('撮影会名を入力しない撮影', () => {
+  it('コンセプトが title になっても、撮影会名は空のまま（編集フォームの初期値・候補・予約からの確定）', async () => {
+    const past = await createShootHistory(USER, history({ eventName: '', concept: '夕景ポートレート' }))
+    const confirmed = await confirmShoot(USER, confirmation({ eventName: '', concept: '朝の散歩' }))
+    const reserved = await createReservation(USER, {
+      eventName: '',
+      shootCategory: 'solo',
+      modelName: '葵',
+      concept: '雨の日',
+      venueName: '',
+      shootDate: '2026-12-20',
+      bookingOpensAt: '2026-11-20T20:00',
+      bookingMethod: 'page',
+      bookingContact: 'https://example.com',
+      shootFee: '',
+      costumeOptions: '',
+      shootingMethodOptions: '',
+      paymentTiming: null,
+      paymentDate: '',
+    })
+
+    // title は代わりの名前（コンセプト）だが、撮影会名は無い
+    expect((await loadShootRecord('history', past.historyId))).toMatchObject({ title: '夕景ポートレート', eventName: null })
+    expect((await loadShootRecord('slot', confirmed.slotId))).toMatchObject({ title: '朝の散歩', eventName: null })
+
+    // 予約から確定するときも、コンセプトを撮影会名に入れない
+    const options = await loadConfirmableReservations()
+    expect(options.find((o) => o.sessionId === reserved.sessionId)?.eventName).toBe('')
+
+    // 入力補助の撮影会名の候補にも出さない
+    expect((await loadSuggestions()).events).toEqual([])
+  })
+
+  it('撮影会名を入力した撮影は、撮影会名が候補と予約からの確定に出る', async () => {
+    const reserved = await createReservation(USER, {
+      eventName: '春の撮影会',
+      shootCategory: 'solo',
+      modelName: '葵',
+      concept: '桜',
+      venueName: '',
+      shootDate: '2026-12-20',
+      bookingOpensAt: '2026-11-20T20:00',
+      bookingMethod: 'page',
+      bookingContact: 'https://example.com',
+      shootFee: '',
+      costumeOptions: '',
+      shootingMethodOptions: '',
+      paymentTiming: null,
+      paymentDate: '',
+    })
+    expect((await loadConfirmableReservations()).find((o) => o.sessionId === reserved.sessionId)?.eventName).toBe('春の撮影会')
+    expect((await loadSuggestions()).events).toEqual(['春の撮影会'])
   })
 })

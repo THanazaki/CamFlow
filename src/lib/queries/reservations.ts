@@ -130,7 +130,10 @@ export async function loadSuggestions(): Promise<{
     venues: venues.filter((v) => !v.deleted_at).map((v) => v.name),
     // 同じ撮影会に何度も申し込むので、過去に使った撮影会名を候補に出す
     events: [
-      ...new Set([...sessions, ...histories].filter((s) => !s.deleted_at).map((s) => s.title)),
+      // 撮影会名を入力した撮影だけ。入力が無い撮影の title はコンセプトなどの代わりの名前なので候補にしない
+      ...new Set(
+        [...sessions, ...histories].filter((s) => !s.deleted_at && s.organizer_id).map((s) => s.title),
+      ),
     ].sort(),
   }
 }

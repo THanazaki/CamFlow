@@ -79,7 +79,8 @@ function toUrlRows(urls: string[]): string[] {
 
 function toFormValues(record: ShootRecord): ShootFormInput {
   return {
-    eventName: record.title,
+    // 撮影会名を空にして登録した撮影は、title がコンセプトなどの代わりの名前なので入れない
+    eventName: record.eventName ?? '',
     shootCategory: record.shootCategory ?? DEFAULT_SHOOT_CATEGORY,
     modelName: record.currentModelNames[0] ?? '',
     extraModelNames: record.currentModelNames.slice(1),

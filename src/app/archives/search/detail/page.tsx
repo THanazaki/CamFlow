@@ -123,7 +123,7 @@ function ShootDetail() {
       )}
 
       <dl className="bg-surface border-border divide-border divide-y rounded-lg border text-sm">
-        <Row label="撮影会名">{record.title}</Row>
+        <Row label="撮影会名">{record.eventName}</Row>
         <Row label="撮影区分">
           {record.shootCategory ? shootCategoryLabel(record.shootCategory) : null}
         </Row>
