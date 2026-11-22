@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createShootHistory, type ShootHistoryInput } from '@/lib/actions/archives'
 import { confirmShoot, type ShootConfirmInput } from '@/lib/actions/shoots'
 import { db } from '@/lib/db'
-import { loadHistoryStats } from '@/lib/queries/stats'
+import { chartMonths, loadDashboardCharts, loadHistoryStats } from '@/lib/queries/stats'
 import { createRow, softDeleteRow } from '@/lib/sync/mutations'
 
 const USER = '11111111-1111-4111-8111-111111111111'
@@ -235,5 +235,28 @@ describe('撮影会別情報', () => {
     await createShootHistory(USER, history({ eventName: '秋', shootDate: '2026-02-01' }))
 
     expect((await loadHistoryStats(NOW)).organizers.map((o) => o.name)).toEqual(['秋', '春'])
+  })
+})
+
+describe('ダッシュボードのグラフ', () => {
+  it('過去11か月（今月を含む）＋翌月の12か月', () => {
+    const months = chartMonths(NOW)
+    expect(months).toHaveLength(12)
+    expect(months[0]).toBe('2025-08')
+    expect(months[10]).toBe('2026-06')
+    expect(months[11]).toBe('2026-07')
+  })
+
+  it('撮影済みと予定を分けて数え、範囲外は数えない', async () => {
+    await createShootHistory(USER, history({ shootDate: '2026-05-10' }))
+    await createShootHistory(USER, history({ shootDate: '2025-07-10' })) // 範囲外
+    await confirmShoot(USER, confirmation({ shootDate: '2026-07-05', shootFee: '8000' }))
+    await confirmShoot(USER, confirmation({ shootDate: '2026-09-05' })) // 範囲外
+
+    const charts = await loadDashboardCharts(NOW)
+    const by = (m: string) => charts.months.find((x) => x.month === m)
+    expect(by('2026-05')).toMatchObject({ shootCount: 1, plannedCount: 0 })
+    expect(by('2026-07')).toMatchObject({ shootCount: 0, plannedCount: 1, plannedFee: 8000, fee: 0 })
+    expect(charts.models).toMatchObject([{ name: '葵', shootCount: 1, plannedCount: 1 }])
   })
 })

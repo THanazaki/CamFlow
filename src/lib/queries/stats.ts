@@ -178,73 +178,111 @@ export async function loadHistoryStats(now: Date = new Date()): Promise<HistoryS
   }
 }
 
-/** ダッシュボードのグラフ用。過去12か月（今月を含む）の集計 */
+/** ダッシュボードのグラフ用。過去11か月（今月を含む）＋翌月の集計 */
 export interface MonthlyStat {
   /** YYYY-MM */
   month: string
-  /** 撮影回数。撮影イベントの数で、同じイベントの枠は1回と数える */
+  /** 撮影回数（撮影済み）。撮影イベントの数で、同じイベントの枠は1回と数える */
   shootCount: number
-  /** 撮影料の合計 */
+  /** 撮影料の合計（撮影済み） */
   fee: number
+  /** 撮影予定の回数。確定済みでまだ撮影日時になっていない撮影イベントの数 */
+  plannedCount: number
+  /** 撮影予定の撮影料の合計 */
+  plannedFee: number
 }
 
 export interface ModelCountStat {
   id: string
   name: string
   shootCount: number
+  /** 撮影予定の回数 */
+  plannedCount: number
 }
 
 export interface DashboardCharts {
   months: MonthlyStat[]
-  /** 撮影回数の多い順（最大 MODEL_CHART_LIMIT 人）。同じ回数なら名前の順 */
+  /** 撮影済み＋予定の回数が多い順（最大 MODEL_CHART_LIMIT 人）。同じ回数なら名前の順 */
   models: ModelCountStat[]
-  /** 12か月の撮影に出たモデルの人数（上位に入りきらない分を含む） */
+  /** 期間内の撮影（予定を含む）に出たモデルの人数（上位に入りきらない分を含む） */
   modelTotal: number
 }
 
 export const MODEL_CHART_LIMIT = 10
 
-/** now を含む直近 count か月の YYYY-MM（古い順） */
-export function recentMonths(now: Date, count = 12): string[] {
-  return Array.from({ length: count }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (count - 1 - i), 1)
+/** 今月を含む過去 past か月と、翌月から後ろ future か月の YYYY-MM（古い順） */
+export function chartMonths(now: Date, past = 11, future = 1): string[] {
+  return Array.from({ length: past + future }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - (past - 1) + i, 1)
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   })
 }
 
-/** 撮影情報検索と同じ対象（loadShootArchive）を数えるので、画面ごとに数がずれない */
+/** 撮影情報検索と同じ対象（loadShootArchive）と、撮影予定（loadUpcomingShoots）を数える。画面ごとに数がずれない */
 export async function loadDashboardCharts(now: Date = new Date()): Promise<DashboardCharts> {
-  const records = await loadShootArchive(now)
-  return buildDashboardCharts(records, now)
+  const [records, upcoming] = await Promise.all([loadShootArchive(now), loadUpcomingShoots(now)])
+  return buildDashboardCharts(records, upcoming, now)
 }
 
-export function buildDashboardCharts(records: ShootRecord[], now: Date): DashboardCharts {
-  const keys = recentMonths(now)
-  const buckets = new Map(keys.map((m) => [m, { events: new Set<string>(), fee: 0 }]))
-  const models = new Map<string, { name: string; events: Set<string> }>()
+export function buildDashboardCharts(
+  records: ShootRecord[],
+  upcoming: ShootRecord[],
+  now: Date,
+): DashboardCharts {
+  const keys = chartMonths(now)
+  const emptyBucket = () => ({
+    events: new Set<string>(),
+    fee: 0,
+    plannedEvents: new Set<string>(),
+    plannedFee: 0,
+  })
+  const buckets = new Map(keys.map((m) => [m, emptyBucket()]))
+  const models = new Map<string, { name: string; events: Set<string>; planned: Set<string> }>()
 
-  for (const record of records) {
+  const add = (record: ShootRecord, planned: boolean) => {
     const bucket = buckets.get(record.shootDate.slice(0, 7))
-    if (!bucket) continue
-    bucket.events.add(record.eventKey)
-    bucket.fee += record.shootFee
+    if (!bucket) return
+    if (planned) {
+      bucket.plannedEvents.add(record.eventKey)
+      bucket.plannedFee += record.shootFee
+    } else {
+      bucket.events.add(record.eventKey)
+      bucket.fee += record.shootFee
+    }
     record.modelIds.forEach((id, i) => {
       let m = models.get(id)
       if (!m) {
-        m = { name: record.currentModelNames[i], events: new Set() }
+        m = { name: record.currentModelNames[i], events: new Set(), planned: new Set() }
         models.set(id, m)
       }
-      m.events.add(record.eventKey)
+      ;(planned ? m.planned : m.events).add(record.eventKey)
     })
   }
+  records.forEach((r) => add(r, false))
+  upcoming.forEach((r) => add(r, true))
 
-  const ranked = [...models].map(([id, m]) => ({ id, name: m.name, shootCount: m.events.size }))
-  ranked.sort((a, b) => b.shootCount - a.shootCount || a.name.localeCompare(b.name, 'ja'))
+  const ranked = [...models].map(([id, m]) => ({
+    id,
+    name: m.name,
+    shootCount: m.events.size,
+    plannedCount: m.planned.size,
+  }))
+  ranked.sort(
+    (a, b) =>
+      b.shootCount + b.plannedCount - (a.shootCount + a.plannedCount) ||
+      a.name.localeCompare(b.name, 'ja'),
+  )
 
   return {
     months: keys.map((month) => {
       const b = buckets.get(month)!
-      return { month, shootCount: b.events.size, fee: b.fee }
+      return {
+        month,
+        shootCount: b.events.size,
+        fee: b.fee,
+        plannedCount: b.plannedEvents.size,
+        plannedFee: b.plannedFee,
+      }
     }),
     models: ranked.slice(0, MODEL_CHART_LIMIT),
     modelTotal: ranked.length,
