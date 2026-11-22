@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import type { LocalModel } from '@/lib/db/types'
 import { feePaymentHasDate, type FeePaymentTiming } from '@/lib/fee-payment'
 import { categoryHasMeetingPoint, type PlaceCategory } from '@/lib/place-category'
 import {
@@ -349,6 +350,17 @@ export async function resolveVenue(
   })
 }
 
+/**
+ * 名前に当たるモデル（削除済みを除く）。今の名前に加えて、別名義（旧名義。model_former_names）も探す。
+ * 旧名義で入力しても、同じモデルとして見つかるようにするため
+ */
+export async function findModelsByName(name: string): Promise<LocalModel[]> {
+  const key = normalize(name)
+  const [models, formerNames] = await Promise.all([db.models.toArray(), db.model_former_names.toArray()])
+  const formerIds = new Set(formerNames.filter((f) => normalize(f.name) === key).map((f) => f.model_id))
+  return models.filter((m) => !m.deleted_at && (normalize(m.name) === key || formerIds.has(m.id)))
+}
+
 /** 撮影会名が空のまま登録したモデルの所属 */
 export const FREE_AFFILIATION = 'フリー'
 
@@ -379,9 +391,7 @@ export async function resolveModel(
     preferIds?: string[]
   } = {},
 ): Promise<{ id: string; created: boolean }> {
-  const models = (await db.models.toArray()).filter(
-    (m) => !m.deleted_at && normalize(m.name) === normalize(modelName),
-  )
+  const models = await findModelsByName(modelName)
   const affiliation = eventName.trim() || FREE_AFFILIATION
   const isFree = !eventName.trim()
 
@@ -452,9 +462,7 @@ export async function findFreeModelCandidates(
 ): Promise<{ id: string; name: string; affiliation: string | null; createdAt: string }[]> {
   const name = modelName.trim()
   if (eventName.trim() || !name) return []
-  const candidates = freeCandidates(
-    (await db.models.toArray()).filter((m) => !m.deleted_at && normalize(m.name) === normalize(name)),
-  )
+  const candidates = freeCandidates(await findModelsByName(name))
   if (candidates.length === 0) return []
   if (currentSessionId) {
     const slotIds = (await db.slots.where('session_id').equals(currentSessionId).toArray()).map((s) => s.id)
@@ -496,9 +504,7 @@ export async function findAffiliationConflict(
     const current = await db.sessions.get(currentSessionId)
     if (current && event === current.title) return null
   }
-  const models = (await db.models.toArray()).filter(
-    (m) => !m.deleted_at && normalize(m.name) === normalize(name),
-  )
+  const models = await findModelsByName(name)
   if (models.length === 0) return null
   const all = (m: (typeof models)[number]) =>
     [m.affiliation ?? '', ...(m.sub_affiliations ?? [])].filter(Boolean)
@@ -553,9 +559,8 @@ export async function resolveShootModel(
   { addAffiliation = false, freeModel }: { addAffiliation?: boolean; freeModel?: string } = {},
 ): Promise<{ id: string; created: boolean }> {
   if (event.unchanged) {
-    const current = (await db.models.bulkGet(currentModelIds)).find(
-      (m) => m && !m.deleted_at && normalize(m.name) === normalize(modelName),
-    )
+    const matched = await findModelsByName(modelName)
+    const current = matched.find((m) => currentModelIds.includes(m.id))
     if (current) return { id: current.id, created: false }
   }
   return resolveModel(userId, modelName, event.name, {

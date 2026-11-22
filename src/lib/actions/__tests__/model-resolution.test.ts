@@ -163,6 +163,43 @@ describe('モデル名と撮影会名の組み合わせ', () => {
   })
 })
 
+describe('旧名義で入力したとき', () => {
+  it('旧名義と同じ名前で登録すると、新しく登録せず、その別名義を持つモデルを使う', async () => {
+    const id = await createRow('models', {
+      user_id: USER,
+      name: '葵',
+      affiliation: '春の撮影会',
+      sub_affiliations: [],
+      sns_links: {},
+      sns_accounts: [],
+    })
+    await createRow('model_former_names', { user_id: USER, model_id: id, name: '旧葵', name_kana: null })
+
+    const past = await createShootHistory(USER, history({ eventName: '春の撮影会', modelName: '旧葵' }))
+    const confirmed = await confirmShoot(USER, confirmation({ eventName: '春の撮影会', modelName: ' 旧葵 ' }))
+
+    expect(past.newModelId).toBeNull()
+    expect(confirmed.newModelId).toBeNull()
+    expect(await db.models.count()).toBe(1)
+    expect((await db.shoot_history_models.toArray())[0].model_id).toBe(id)
+  })
+
+  it('撮影会名が空なら、所属が「フリー」の旧名義のモデルを使う', async () => {
+    const id = await createRow('models', {
+      user_id: USER,
+      name: '葵',
+      affiliation: 'フリー',
+      sub_affiliations: [],
+      sns_links: {},
+      sns_accounts: [],
+    })
+    await createRow('model_former_names', { user_id: USER, model_id: id, name: '旧葵', name_kana: null })
+
+    expect((await resolveModel(USER, '旧葵', '')).id).toBe(id)
+    expect(await db.models.count()).toBe(1)
+  })
+})
+
 describe('予約から確定するとき', () => {
   it('撮影会名もモデル名も変えなければ、予約のモデルのまま', async () => {
     const { sessionId } = await createReservation(USER, reservation({ eventName: '秋の撮影会' }))
