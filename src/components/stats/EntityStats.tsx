@@ -80,6 +80,7 @@ export function EntityStats({ kind }: { kind: StatsKind }) {
             kind === "models" ? (
               <FirstYearList
                 title="初撮影年"
+                yearTabs
                 dateLabel="初撮影"
                 countLabel="撮影回数"
                 emptyText="撮影実績・撮影予定のあるモデルはまだありません"

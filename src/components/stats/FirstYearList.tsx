@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 /** 初撮影年・初利用年の一覧の1行 */
 export interface FirstYearItem {
   id: string;
@@ -23,6 +25,7 @@ export function FirstYearList({
   countLabel,
   emptyText,
   title,
+  yearTabs = false,
 }: {
   items: FirstYearItem[];
   /** 「初撮影」「初利用」 */
@@ -30,7 +33,10 @@ export function FirstYearList({
   countLabel: string;
   emptyText: string;
   title: string;
+  /** true なら年をタブで切り替え、選んだ年だけを出す（既定は全部の年を縦に並べる） */
+  yearTabs?: boolean;
 }) {
+  const [selected, setSelected] = useState<string | null>(null);
   const groups = new Map<string, FirstYearItem[]>();
   // 安定ソート。同じ日の中は渡された順（50音順）のまま
   const ordered = [...items].sort((a, b) =>
@@ -53,9 +59,40 @@ export function FirstYearList({
     );
   }
 
+  // 選んだ年が無くなったとき（データが変わったとき）は先頭の年に戻す
+  const current = selected !== null && keys.includes(selected) ? selected : keys[0];
+  const shown = yearTabs ? [current] : keys;
+
   return (
     <section aria-label={title} className="space-y-5">
-      {keys.map((key) => (
+      {yearTabs && (
+        <div
+          role="tablist"
+          aria-label="年の切り替え"
+          className="border-border flex gap-1 overflow-x-auto border-b"
+        >
+          {keys.map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={current === key}
+              onClick={() => setSelected(key)}
+              className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap ${
+                current === key
+                  ? "border-navy-600 text-foreground"
+                  : "text-muted hover:text-foreground border-transparent"
+              }`}
+            >
+              {key}
+              <span className="text-muted ml-1.5 text-xs font-normal tabular-nums">
+                {groups.get(key)!.length}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {shown.map((key) => (
         <div key={key} className="space-y-2">
           <h2 className="text-base font-semibold">
             {key}
