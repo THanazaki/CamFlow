@@ -119,7 +119,7 @@ function ModelEditForm({ model }: { model: ModelDetail }) {
     setError(null)
     setSaving(true)
     try {
-      // 新しく追加した別名義と同じ名前のモデルがあれば、1件ずつ統合するか聞く
+      // 別名義（保存済みも含む）と同じ名前のモデルがあれば、1件ずつ統合するか聞く
       const candidates = await findMergeCandidates(model.id, form.aliases)
       const merging: MergeCandidate[] = []
       for (const candidate of candidates) {

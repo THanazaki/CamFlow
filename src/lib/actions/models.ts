@@ -219,20 +219,14 @@ export interface MergeCandidate {
 }
 
 /**
- * 新しく追加した別名義と同じ名前のモデルを探す。
- * 既に登録済みの別名義は、前に統合を断っていても毎回聞かないよう対象にしない。
+ * 別名義と同じ名前のモデルを探す。保存済みの別名義も対象にする
+ * （統合を断ったときは、次の保存でもう一度聞く）。
  */
 export async function findMergeCandidates(
   modelId: string,
   aliases: AliasInput[],
 ): Promise<MergeCandidate[]> {
-  const saved = await db.model_former_names.where('model_id').equals(modelId).toArray()
-  const savedNames = new Set(saved.map((a) => normalize(a.name)))
-  const added = new Set(
-    cleanAliases(aliases)
-      .map((a) => normalize(a.name))
-      .filter((n) => !savedNames.has(n)),
-  )
+  const added = new Set(cleanAliases(aliases).map((a) => normalize(a.name)))
   if (added.size === 0) return []
 
   const models = await db.models.toArray()

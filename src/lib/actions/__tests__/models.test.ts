@@ -478,9 +478,11 @@ describe('別名義と同名のモデルの統合', () => {
       { id: other, name: '旧名', affiliations: ['春の撮影会', '秋の撮影会'] },
     ])
 
-    // 保存済みの別名義は、統合を断った後に毎回聞かない
+    // 保存済みの別名義も対象（統合を断った後も、次の保存でもう一度聞く）
     await updateModel(id, input({ aliases: [{ name: '旧名', kana: '' }] }))
-    expect(await findMergeCandidates(id, [{ name: '旧名', kana: '' }])).toEqual([])
+    expect(await findMergeCandidates(id, [{ name: '旧名', kana: '' }])).toEqual([
+      { id: other, name: '旧名', affiliations: ['春の撮影会', '秋の撮影会'] },
+    ])
   })
 
   it('統合すると明細と別名義を移し、統合したモデルを削除する', async () => {
