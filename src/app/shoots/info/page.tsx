@@ -14,6 +14,8 @@ import {
   saveStorageUrls,
   type ShootOptionsInput,
 } from '@/lib/actions/shoots'
+import { saveReturnAlertSettings } from '@/lib/actions/notifications'
+import { googleMapsPinUrl } from '@/lib/notifications/return-alert'
 import { feePaymentTimingLabel } from '@/lib/fee-payment'
 import { placeCategoryLabel } from '@/lib/place-category'
 import { shootRecordHref } from '@/lib/queries/archives'
@@ -260,6 +262,8 @@ function ShootCard({ shoot }: { shoot: ConfirmedShoot }) {
 
       <ShootOptionsEditor shoot={shoot} />
 
+      {!shoot.finished && <ReturnAlertEditor shoot={shoot} />}
+
       {cancelOpen && !shoot.finished && <CancelShootDialog shoot={shoot} onClose={() => setCancelOpen(false)} />}
 
       <div className="px-5 py-4">
@@ -470,3 +474,95 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   )
 }
 
+
+/**
+ * 戻り限界アラートの予約ごとの設定。
+ * 「自動」は、屋外・広い施設のスタジオなら ON、通常の屋内スタジオなら OFF（通知設定の説明を参照）。
+ * 集合場所の座標は、撮影開始時の現在地を取れなかったときの基準地点になる。
+ */
+function ReturnAlertEditor({ shoot }: { shoot: ConfirmedShoot }) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const value = shoot.returnAlertOverride === null ? 'auto' : shoot.returnAlertOverride ? 'on' : 'off'
+
+  const run = async (task: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await task()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const setOverride = (v: string) =>
+    run(() => saveReturnAlertSettings(shoot.sessionId, { override: v === 'auto' ? null : v === 'on' }))
+
+  const setHere = () =>
+    run(async () => {
+      const here = await new Promise<{ lat: number; lng: number }>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(
+          (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+          () => reject(new Error('現在地を取得できませんでした。位置情報の許可を確認してください')),
+          { enableHighAccuracy: true, timeout: 15_000 },
+        ),
+      )
+      await saveReturnAlertSettings(shoot.sessionId, { override: shoot.returnAlertOverride, coords: here })
+    })
+
+  return (
+    <div className="border-border border-t px-5 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <label className="flex items-center gap-2">
+          <span className="text-muted text-xs">戻り限界アラート</span>
+          <select
+            value={value}
+            disabled={busy}
+            onChange={(e) => setOverride(e.target.value)}
+            className="border-border bg-background rounded-md border px-2 py-1 text-sm"
+          >
+            <option value="auto">自動</option>
+            <option value="on">常に ON</option>
+            <option value="off">常に OFF</option>
+          </select>
+        </label>
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="text-muted text-xs">集合場所の座標</span>
+          {shoot.meetingCoords ? (
+            <>
+              <a
+                href={googleMapsPinUrl(shoot.meetingCoords)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-navy-600 dark:text-navy-200 text-xs underline underline-offset-2"
+              >
+                地図で見る
+              </a>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => run(() => saveReturnAlertSettings(shoot.sessionId, { override: shoot.returnAlertOverride, coords: null }))}
+                className="text-muted text-xs underline underline-offset-2"
+              >
+                消す
+              </button>
+            </>
+          ) : (
+            <span className="text-muted text-xs">未設定</span>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={setHere}
+            className="border-border hover:bg-navy-50 rounded-md border px-2.5 py-0.5 text-xs whitespace-nowrap dark:hover:bg-white/5"
+          >
+            今いる場所を集合場所にする
+          </button>
+        </span>
+      </div>
+      {error && <p className="mt-1 text-xs text-red-700 dark:text-red-400">{error}</p>}
+    </div>
+  )
+}

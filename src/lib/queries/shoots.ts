@@ -15,6 +15,10 @@ export interface ConfirmedShoot {
   /** 導入前の行は NULL */
   placeCategory: PlaceCategory | null
   meetingPoint: string | null
+  /** 戻り限界アラートの予約ごとの上書き。null は自動判定 */
+  returnAlertOverride: boolean | null
+  /** 集合場所の座標（戻り限界アラートの基準地点のフォールバック）。未設定は null */
+  meetingCoords: { lat: number; lng: number } | null
   memo: string | null
   shootDate: string
   startTime: string
@@ -188,6 +192,11 @@ export async function loadConfirmedShoots(now: Date = new Date()): Promise<Confi
           : session.venue_name,
         placeCategory: session.place_category ?? null,
         meetingPoint: session.meeting_point ?? null,
+        returnAlertOverride: session.gps_return_alert_override ?? null,
+        meetingCoords:
+          session.meeting_lat != null && session.meeting_lng != null
+            ? { lat: session.meeting_lat, lng: session.meeting_lng }
+            : null,
         memo: session.memo ?? null,
         shootDate: session.session_date,
         startTime: toTime(slot.start_at),

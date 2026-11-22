@@ -347,6 +347,7 @@ export async function resolveVenue(
     name,
     kind,
     is_favorite: false,
+    requires_return_alert: false,
   })
 }
 

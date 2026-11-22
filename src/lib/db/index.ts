@@ -10,6 +10,7 @@ import type {
   LocalShootHistory,
   LocalShootHistoryModel,
   LocalShootHistoryVenue,
+  LocalNotificationSettings,
   LocalSlotModel,
   LocalVenue,
   LocalWishlistModel,
@@ -35,6 +36,7 @@ export class CamFlowDB extends Dexie {
   shoot_history!: EntityTable<LocalShootHistory, 'id'>
   shoot_history_models!: EntityTable<LocalShootHistoryModel, 'id'>
   shoot_history_venues!: EntityTable<LocalShootHistoryVenue, 'id'>
+  notification_settings!: EntityTable<LocalNotificationSettings, 'id'>
   _outbox!: EntityTable<OutboxEntry, 'seq'>
   _meta!: EntityTable<MetaRow, 'key'>
 
@@ -71,6 +73,10 @@ export class CamFlowDB extends Dexie {
 
     this.version(4).stores({
       shoot_history_venues: 'id, user_id, shoot_history_id, venue_id, updated_at, _dirty',
+    })
+
+    this.version(5).stores({
+      notification_settings: 'id, user_id, updated_at, _dirty',
     })
   }
 

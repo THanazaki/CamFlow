@@ -80,6 +80,7 @@ function venueInput(overrides: Partial<VenueInput> = {}): VenueInput {
     hourlyRate: '',
     notes: '',
     isFavorite: false,
+    requiresReturnAlert: false,
     ...overrides,
   }
 }
@@ -304,5 +305,15 @@ describe('過去撮影の複数ロケ地', () => {
     const extra = (await db.venues.toArray()).find((v) => v.name === '新宿御苑')!
     await updateVenue(extra.id, venueInput({ name: '新宿御苑（改）', kind: 'location' }))
     expect(await extraNames()).toEqual([['新宿御苑（改）']])
+  })
+})
+
+describe('戻り限界アラートのフラグ', () => {
+  it('スタジオだけが持てる。ロケ地にすると外れる', async () => {
+    const id = await createRow('venues', { user_id: USER, name: '広場', kind: 'studio', is_favorite: false, requires_return_alert: false })
+    await updateVenue(id, venueInput({ name: '広場', requiresReturnAlert: true }))
+    expect((await db.venues.get(id))?.requires_return_alert).toBe(true)
+    await updateVenue(id, venueInput({ name: '広場', kind: 'location', requiresReturnAlert: true }))
+    expect((await db.venues.get(id))?.requires_return_alert).toBe(false)
   })
 })

@@ -52,6 +52,7 @@ function toFormValues(venue: VenueDetail): VenueInput {
     hourlyRate: venue.hourlyRate !== null ? String(venue.hourlyRate) : '',
     notes: venue.notes ?? '',
     isFavorite: venue.isFavorite,
+    requiresReturnAlert: venue.requiresReturnAlert,
   }
 }
 
@@ -211,6 +212,24 @@ function VenueEditForm({ venue }: { venue: VenueDetail }) {
               お気に入りにする
             </label>
           </div>
+
+          {form.kind === 'studio' && (
+            <div>
+              <p className="text-sm font-medium">戻り限界アラート</p>
+              <label className="tap-target mt-1.5 flex items-center gap-2 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.requiresReturnAlert}
+                  onChange={(e) => set('requiresReturnAlert', e.target.checked)}
+                  className="size-4"
+                />
+                広い施設・屋外併設のスタジオ（アラートを自動で ON にする）
+              </label>
+              <p className="text-muted text-xs">
+                通常の屋内スタジオは自動で OFF です。ロケ地は常に自動で ON になります。
+              </p>
+            </div>
+          )}
         </section>
 
         <div className="flex flex-wrap items-center gap-3">

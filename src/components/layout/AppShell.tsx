@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { LoginScreen } from '@/components/auth/LoginScreen'
 import { useAuth } from '@/lib/auth/useAuth'
 import { signOut } from '@/lib/auth/session'
+import { useReturnAlert } from '@/lib/notifications/useReturnAlert'
 import { useSyncEngine } from '@/lib/sync/useSync'
 
 import { Logo } from './Logo'
@@ -24,6 +25,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // 同期ループはここで一度だけ立ち上げる
   useSyncEngine()
+  // 戻り限界アラート（画面を開いている間の現在地チェック）
+  useReturnAlert(auth.status === 'authenticated')
 
   // 画面遷移したらメニューを閉じる。
   // pathname を見る useEffect でも書けるが、それだと遷移のたびに再レンダリングが

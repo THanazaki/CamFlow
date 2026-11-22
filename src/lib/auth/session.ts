@@ -186,6 +186,20 @@ export async function signOut(): Promise<void> {
   emit({ status: 'anonymous', user: null, offlineFallback: false })
 }
 
+/**
+ * サーバの API（/api/push/*）を呼ぶためのアクセストークン。
+ * Supabase のセッションが無い（テスト・デモアカウント、オフラインで復元した状態）なら null
+ */
+export async function getAccessToken(): Promise<string | null> {
+  if (!isSupabaseConfigured() || isLocalAccountId(state.user?.id)) return null
+  try {
+    const { data } = await getSupabase().auth.getSession()
+    return data.session?.access_token ?? null
+  } catch {
+    return null
+  }
+}
+
 /** パスワードの最小文字数（新規登録と同じ） */
 export const MIN_PASSWORD_LENGTH = 8
 

@@ -838,5 +838,67 @@ console.log('\n[19] shoot_history_venues')
   audited >= 4 ? ok('追加ロケ地の操作もログに残る') : bad('追加ロケ地のログ', `${audited}件`)
 }
 
+console.log('\n[20] 通知（notification_settings / push_subscriptions / notification_deliveries）')
+{
+  const SLOT = 'd0000000-0000-4000-8000-000000000005'
+  const asUser = (id) => `set role authenticated; select set_config('request.jwt.claims', '{"sub":"${id}"}', false);`
+
+  await mustPass('通知設定を既定値で作れる', `insert into public.notification_settings (user_id) values ('${UA}')`)
+  const d = (await db.query(`select * from public.notification_settings where user_id = '${UA}'`)).rows[0]
+  d.master_enabled === false && d.return_buffer_minutes === 5 && d.walking_speed_m_per_min === 80
+    && d.timezone === 'Asia/Tokyo' && d.pre_shoot_timings.join() === 'before_60'
+    ? ok('既定値は通知オフ・バッファ5分・徒歩80m/分') : bad('既定値', JSON.stringify(d))
+  await mustFail('通知設定は1ユーザー1行', `insert into public.notification_settings (user_id) values ('${UA}')`)
+  await mustFail('不明な撮影前タイミング', `update public.notification_settings set pre_shoot_timings = '{nope}' where user_id = '${UA}'`)
+  await mustFail('不明な撮影中タイミング', `update public.notification_settings set during_timings = '{before_5}' where user_id = '${UA}'`)
+  await mustFail('前日の時刻の形式', `update public.notification_settings set day_before_time = '25:00' where user_id = '${UA}'`)
+  await mustFail('バッファの範囲', `update public.notification_settings set return_buffer_minutes = 500 where user_id = '${UA}'`)
+  await mustFail('徒歩ペースの範囲', `update public.notification_settings set walking_speed_m_per_min = 0 where user_id = '${UA}'`)
+  await mustPass('全タイミングを選べる', `update public.notification_settings set
+    pre_shoot_timings = '{day_before,before_60,before_15,before_5,at_start}',
+    during_timings = '{end_15,end_10,end_5,half}' where user_id = '${UA}'`)
+
+  // 集合場所の座標は緯度・経度がセット
+  await mustFail('緯度だけ入れる', `update public.sessions set meeting_lat = 35.0 where id = 'c0000000-0000-4000-8000-000000000001'`)
+  await mustFail('緯度の範囲', `update public.sessions set meeting_lat = 91, meeting_lng = 139 where id = 'c0000000-0000-4000-8000-000000000001'`)
+  await mustPass('座標を緯度・経度で入れる', `update public.sessions set meeting_lat = 35.68, meeting_lng = 139.76,
+    gps_return_alert_override = true where id = 'c0000000-0000-4000-8000-000000000001'`)
+  await mustPass('スタジオの広い施設フラグ', `update public.venues set requires_return_alert = true where kind = 'studio' and user_id = '${UA}'`)
+
+  await mustPass('購読を登録できる', `insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+    values ('${UA}', 'https://push.example/a', 'k', 'a')`)
+  await mustFail('同じ endpoint は二重に登録できない', `insert into public.push_subscriptions (user_id, endpoint, p256dh, auth)
+    values ('${UB}', 'https://push.example/a', 'k', 'a')`)
+
+  await mustPass('送信記録を作れる', `insert into public.notification_deliveries (user_id, slot_id, kind)
+    values ('${UA}', '${SLOT}', 'before_60')`)
+  await mustFail('同じ枠・同じ種類は二重に記録できない', `insert into public.notification_deliveries (user_id, slot_id, kind)
+    values ('${UA}', '${SLOT}', 'before_60')`)
+  await mustFail('不明な通知の種類', `insert into public.notification_deliveries (user_id, slot_id, kind)
+    values ('${UA}', '${SLOT}', 'nope')`)
+
+  // RLS: 他人の設定・購読は見えない。送信記録は読めるが書けない
+  await db.exec(asUser(UB))
+  const other = (await db.query(`select
+    (select count(*) from public.notification_settings)::int s,
+    (select count(*) from public.push_subscriptions)::int p,
+    (select count(*) from public.notification_deliveries)::int d`)).rows[0]
+  await db.exec(`reset role`)
+  other.s === 0 && other.p === 0 && other.d === 0
+    ? ok('通知設定・購読・送信記録は本人だけが読める') : bad('通知の RLS', JSON.stringify(other))
+
+  let blocked = false
+  try {
+    await db.exec(`${asUser(UA)} insert into public.notification_deliveries (user_id, slot_id, kind) values ('${UA}', '${SLOT}', 'at_start');`)
+  } catch { blocked = true }
+  await db.exec(`reset role`)
+  blocked ? ok('クライアントからの送信記録の書き込みは不可') : bad('送信記録の書き込み', '通ってしまった')
+
+  const tomb = (await db.query(`select count(*)::int n from public.sync_tombstones where table_name = 'notification_settings'`)).rows[0].n
+  await db.exec(`delete from public.notification_settings where user_id = '${UA}'`)
+  const tomb2 = (await db.query(`select count(*)::int n from public.sync_tombstones where table_name = 'notification_settings'`)).rows[0].n
+  tomb2 === tomb + 1 ? ok('通知設定の削除は tombstone に残る') : bad('tombstone', `${tomb} → ${tomb2}`)
+}
+
 console.log(`\n${'─'.repeat(60)}\n結果: ${pass} 成功 / ${fail} 失敗`)
 process.exit(fail > 0 ? 1 : 0)

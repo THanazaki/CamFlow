@@ -29,6 +29,7 @@ export interface VenueDetail {
   hourlyRate: number | null
   notes: string | null
   isFavorite: boolean
+  requiresReturnAlert: boolean
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -52,6 +53,7 @@ export async function loadVenueDetail(id: string): Promise<VenueDetail | null> {
     hourlyRate: v.hourly_rate ?? null,
     notes: v.notes ?? null,
     isFavorite: v.is_favorite ?? false,
+    requiresReturnAlert: v.requires_return_alert ?? false,
     createdAt: v.created_at,
     updatedAt: v.updated_at,
     deletedAt: v.deleted_at ?? null,

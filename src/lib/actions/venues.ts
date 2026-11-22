@@ -13,6 +13,8 @@ export interface VenueInput {
   hourlyRate: string
   notes: string
   isFavorite: boolean
+  /** 広い施設・屋外併設のスタジオ。戻り限界アラートを自動で ON にする */
+  requiresReturnAlert: boolean
 }
 
 function normalize(name: string): string {
@@ -68,5 +70,7 @@ export async function updateVenue(venueId: string, input: VenueInput): Promise<v
     hourly_rate: hourlyRate,
     notes: input.notes.trim() || null,
     is_favorite: input.isFavorite,
+    // ロケ地は屋外なので常に自動で ON。フラグはスタジオだけが持つ
+    requires_return_alert: input.kind === 'studio' && input.requiresReturnAlert,
   })
 }

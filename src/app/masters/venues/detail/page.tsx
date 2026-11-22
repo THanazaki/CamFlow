@@ -85,6 +85,11 @@ function VenueDetailView() {
           {venue.notes ? <span className="whitespace-pre-wrap">{venue.notes}</span> : null}
         </Row>
         <Row label="お気に入り">{venue.isFavorite ? 'はい' : 'いいえ'}</Row>
+        {venue.kind === 'studio' && (
+          <Row label="戻り限界アラート">
+            {venue.requiresReturnAlert ? '広い施設（自動で ON）' : '通常のスタジオ（自動で OFF）'}
+          </Row>
+        )}
         <Row label="作成日時">{formatDateTime(venue.createdAt)}</Row>
         <Row label="更新日時">{formatDateTime(venue.updatedAt)}</Row>
         <Row label="削除日時">{venue.deletedAt ? formatDateTime(venue.deletedAt) : null}</Row>

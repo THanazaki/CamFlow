@@ -167,6 +167,7 @@ export type Database = {
           hourly_rate: number | null
           notes: string | null
           is_favorite: boolean
+          requires_return_alert: boolean
           created_at: string
           updated_at: string
           deleted_at: string | null
@@ -182,6 +183,7 @@ export type Database = {
           hourly_rate?: number | null
           notes?: string | null
           is_favorite?: boolean
+          requires_return_alert?: boolean
           created_at?: string
           updated_at?: string
           deleted_at?: string | null
@@ -197,6 +199,7 @@ export type Database = {
           hourly_rate?: number | null
           notes?: string | null
           is_favorite?: boolean
+          requires_return_alert?: boolean
           created_at?: string
           updated_at?: string
           deleted_at?: string | null
@@ -213,6 +216,9 @@ export type Database = {
           shoot_category: Database['public']['Enums']['shoot_category'] | null
           place_category: Database['public']['Enums']['place_category'] | null
           meeting_point: string | null
+          gps_return_alert_override: boolean | null
+          meeting_lat: number | null
+          meeting_lng: number | null
           status: Database['public']['Enums']['session_status']
           venue_id: string | null
           venue_name: string | null
@@ -246,6 +252,9 @@ export type Database = {
           shoot_category?: Database['public']['Enums']['shoot_category'] | null
           place_category?: Database['public']['Enums']['place_category'] | null
           meeting_point?: string | null
+          gps_return_alert_override?: boolean | null
+          meeting_lat?: number | null
+          meeting_lng?: number | null
           status?: Database['public']['Enums']['session_status']
           venue_id?: string | null
           venue_name?: string | null
@@ -279,6 +288,9 @@ export type Database = {
           shoot_category?: Database['public']['Enums']['shoot_category'] | null
           place_category?: Database['public']['Enums']['place_category'] | null
           meeting_point?: string | null
+          gps_return_alert_override?: boolean | null
+          meeting_lat?: number | null
+          meeting_lng?: number | null
           status?: Database['public']['Enums']['session_status']
           venue_id?: string | null
           venue_name?: string | null
@@ -357,6 +369,7 @@ export type Database = {
           updated_at: string
           deleted_at: string | null
           hidden_at: string | null
+          return_alert_sent_at: string | null
         }
         Insert: {
           id?: string
@@ -394,6 +407,7 @@ export type Database = {
           updated_at?: string
           deleted_at?: string | null
           hidden_at?: string | null
+          return_alert_sent_at?: string | null
         }
         Update: {
           id?: string
@@ -431,6 +445,7 @@ export type Database = {
           updated_at?: string
           deleted_at?: string | null
           hidden_at?: string | null
+          return_alert_sent_at?: string | null
         }
         Relationships: [
           {
@@ -800,6 +815,114 @@ export type Database = {
             referencedColumns: ['id']
           },
         ]
+      }
+      notification_settings: {
+        Row: {
+          id: string
+          user_id: string
+          master_enabled: boolean
+          timezone: string
+          pre_shoot_enabled: boolean
+          pre_shoot_timings: string[]
+          day_before_time: string
+          during_enabled: boolean
+          during_timings: string[]
+          gps_return_alert: boolean
+          return_buffer_minutes: number
+          walking_speed_m_per_min: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          master_enabled?: boolean
+          timezone?: string
+          pre_shoot_enabled?: boolean
+          pre_shoot_timings?: string[]
+          day_before_time?: string
+          during_enabled?: boolean
+          during_timings?: string[]
+          gps_return_alert?: boolean
+          return_buffer_minutes?: number
+          walking_speed_m_per_min?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          master_enabled?: boolean
+          timezone?: string
+          pre_shoot_enabled?: boolean
+          pre_shoot_timings?: string[]
+          day_before_time?: string
+          during_enabled?: boolean
+          during_timings?: string[]
+          gps_return_alert?: boolean
+          return_buffer_minutes?: number
+          walking_speed_m_per_min?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      push_subscriptions: {
+        Row: {
+          id: string
+          user_id: string
+          endpoint: string
+          p256dh: string
+          auth: string
+          user_agent: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          endpoint: string
+          p256dh: string
+          auth: string
+          user_agent?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          endpoint?: string
+          p256dh?: string
+          auth?: string
+          user_agent?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      notification_deliveries: {
+        Row: {
+          id: string
+          user_id: string
+          slot_id: string
+          kind: string
+          sent_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          slot_id: string
+          kind: string
+          sent_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          slot_id?: string
+          kind?: string
+          sent_at?: string
+        }
+        Relationships: []
       }
       wishlist_models: {
         Row: {

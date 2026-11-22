@@ -21,6 +21,7 @@ export const SYNC_TABLES = [
   'shoot_history',
   'shoot_history_models',
   'shoot_history_venues',
+  'notification_settings',
 ] as const
 
 export type SyncTable = (typeof SYNC_TABLES)[number]
@@ -43,6 +44,7 @@ export type LocalSlotModel = LocalRow<'slot_models'>
 export type LocalShootHistory = LocalRow<'shoot_history'>
 export type LocalShootHistoryModel = LocalRow<'shoot_history_models'>
 export type LocalShootHistoryVenue = LocalRow<'shoot_history_venues'>
+export type LocalNotificationSettings = LocalRow<'notification_settings'>
 
 /** 論理削除を持つテーブル（pull で deleted_at を見る必要があるもの） */
 export const SOFT_DELETABLE: ReadonlySet<SyncTable> = new Set([

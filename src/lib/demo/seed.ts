@@ -1,5 +1,6 @@
 import { createShootHistory, localToday } from '@/lib/actions/archives'
 import { updateModel } from '@/lib/actions/models'
+import { saveNotificationSettings } from '@/lib/actions/notifications'
 import { updateOrganizer } from '@/lib/actions/organizers'
 import { createReservation } from '@/lib/actions/reservations'
 import { confirmShoot, saveStorageUrls, type ShootConfirmInput } from '@/lib/actions/shoots'
@@ -7,6 +8,7 @@ import { updateVenue } from '@/lib/actions/venues'
 import { createWishlistModel } from '@/lib/actions/wishlist'
 import { db, getMeta, setMeta } from '@/lib/db'
 import { SYNC_TABLES } from '@/lib/db/types'
+import { DEFAULT_NOTIFICATION_SETTINGS } from '@/lib/notifications/settings'
 import type { FeePaymentTiming } from '@/lib/fee-payment'
 import type { PlaceCategory } from '@/lib/place-category'
 import type { ShootCategory } from '@/lib/shoot-category'
@@ -358,8 +360,18 @@ export async function seedDemoData(userId: string, now: Date = new Date()): Prom
       hourlyRate: data?.[4] != null ? String(data[4]) : '',
       notes: data?.[1] === 'studio' ? '自然光あり。電源は各部屋2口' : '',
       isFavorite: venue.name === 'スタジオ ルーチェ',
+      // 広い施設のサンプル（戻り限界アラートが自動で ON になる）
+      requiresReturnAlert: venue.name === 'スタジオ ルーチェ',
     })
   }
+
+  // 通知設定（通知はオフのまま。端末の許可を取るまで有効にできない）
+  await saveNotificationSettings(userId, {
+    ...DEFAULT_NOTIFICATION_SETTINGS,
+    pre_shoot_timings: ['day_before', 'before_60'],
+    during_timings: ['end_10', 'half'],
+    gps_return_alert: true,
+  })
 
   // ── 同期しないので、送信キューを空にして同期済みの形にそろえる ──
   await db.transaction('rw', [...SYNC_TABLES.map((t) => db.syncTable(t)), db._outbox], async () => {

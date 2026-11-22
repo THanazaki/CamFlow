@@ -165,6 +165,10 @@
   食い違う。`deleted_at` は `SOFT_DELETABLE` を見て自動で埋めているが、それ以外は手動。
 - Service Worker は `serwist.config.mjs` + `npm run build:sw` で生成する。
   `@serwist/next` のプラグイン方式は Turbopack では**何も生成されない**ので使わない。
+- **通知（Web Push）。** 設定は `notification_settings`（同期する）、購読は `push_subscriptions`（同期しない。`/api/push/subscribe` 経由）。
+  撮影前・撮影中の通知は予約せず、定期実行の `GET /api/push/dispatch` が毎回 `computeDueNotifications`（`src/lib/notifications/schedule.ts`）で計算して送る。
+  戻り限界アラートは端末で `useReturnAlert`（画面表示中の1分ごとの現在地確認）。`SUPABASE_SERVICE_ROLE_KEY` はサーバ（`/api/push/*`）だけが使い、クライアントに出さない。
+  設定は `docs/デプロイ手順.md` と `docs/仕様書.md` 8.13
 - 詳細は `README.md`（アーキテクチャ）と `docs/仕様書.md`（全仕様）を参照。
   デプロイ先の Supabase 設定は `docs/デプロイ手順.md`。
 
@@ -174,7 +178,7 @@
 - **開発サーバー起動**: `npm run dev`
 - **ビルド確認**: `npm run build`（Service Worker の生成を含む）
 - **オフライン動作確認**: `npm run build && npm start`（dev では SW が無効）
-- **テスト**: `npm test`（単体テスト368項目） / `npm run test:schema`（DBスキーマ157項目）
+- **テスト**: `npm test`（単体テスト396項目） / `npm run test:schema`（DBスキーマ179項目）
 - **型生成**: `npm run db:types`（要 Supabase ローカルスタック）
 
 ### 環境メモ
