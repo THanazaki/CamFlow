@@ -129,24 +129,25 @@ export function EntityStats({ kind }: { kind: StatsKind }) {
             <StatsTable
               title="50音"
               hint="撮影会名を入力した撮影だけを集計します"
+              showDates={false}
               columns={[
                 "撮影会名",
-                "撮影モデル数",
-                "撮影予定モデル数",
                 "撮影会利用回数",
                 "撮影会利用予定回数",
-                "初利用日",
-                "最新利用日",
+                "撮影人数",
+                "撮影予定人数",
+                "個撮回数",
               ]}
               rows={stats.organizers.map((o) => ({
                 id: o.id,
                 name: o.name,
                 nameKana: o.nameKana,
                 counts: [
-                  o.modelCount,
-                  o.plannedModelCount,
                   o.useCount,
                   o.plannedUseCount,
+                  o.modelCount,
+                  o.plannedModelCount,
+                  o.soloCount,
                 ],
                 firstDate: o.firstDate,
                 lastDate: o.lastDate,

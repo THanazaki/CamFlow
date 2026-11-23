@@ -9,6 +9,7 @@ export function StatsTable({
   columns,
   rows,
   emptyText,
+  showDates = true,
 }: {
   title: string;
   hint?: string;
@@ -23,9 +24,11 @@ export function StatsTable({
     lastDate: string | null;
   }[];
   emptyText: string;
+  /** false なら初日・最新日の列を出さない（columns は名前 → 件数の列だけ） */
+  showDates?: boolean;
 }) {
-  const countLabels = columns.slice(1, -2);
-  const [firstLabel, lastLabel] = columns.slice(-2);
+  const countLabels = showDates ? columns.slice(1, -2) : columns.slice(1);
+  const [firstLabel, lastLabel] = showDates ? columns.slice(-2) : [];
   return (
     <section aria-label={title} className="space-y-3">
       <div>
@@ -60,6 +63,7 @@ export function StatsTable({
                         </div>
                       ))}
                     </dl>
+                    {showDates && (
                     <dl className="text-muted mt-1 flex flex-wrap gap-x-4 text-xs tabular-nums">
                       <div className="flex gap-1">
                         <dt>{firstLabel}</dt>
@@ -74,11 +78,12 @@ export function StatsTable({
                         </dd>
                       </div>
                     </dl>
+                    )}
                   </li>
                 ))}
               </ul>
               <div className="bg-surface border-border hidden overflow-x-auto rounded-lg border sm:block">
-                <table className="w-full min-w-[40rem] text-left text-sm">
+                <table className="w-full min-w-[36rem] text-left text-sm">
                   <thead className="border-border text-muted border-b text-xs">
                     <tr>
                       <th scope="col" className="px-4 py-2.5 font-medium">
@@ -93,12 +98,16 @@ export function StatsTable({
                           {label}
                         </th>
                       ))}
-                      <th scope="col" className="w-32 px-4 py-2.5 font-medium">
-                        {firstLabel}
-                      </th>
-                      <th scope="col" className="w-32 px-4 py-2.5 font-medium">
-                        {lastLabel}
-                      </th>
+                      {showDates && (
+                        <>
+                          <th scope="col" className="w-32 px-4 py-2.5 font-medium">
+                            {firstLabel}
+                          </th>
+                          <th scope="col" className="w-32 px-4 py-2.5 font-medium">
+                            {lastLabel}
+                          </th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-border divide-y">
@@ -115,12 +124,16 @@ export function StatsTable({
                             {n}
                           </td>
                         ))}
-                        <td className="px-4 py-3 whitespace-nowrap tabular-nums">
-                          {row.firstDate ?? "—"}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap tabular-nums">
-                          {row.lastDate ?? "—"}
-                        </td>
+                        {showDates && (
+                          <>
+                            <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                              {row.firstDate ?? "—"}
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                              {row.lastDate ?? "—"}
+                            </td>
+                          </>
+                        )}
                       </tr>
                     ))}
                   </tbody>
