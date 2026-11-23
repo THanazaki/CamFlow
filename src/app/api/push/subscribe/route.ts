@@ -15,7 +15,16 @@ interface SubscribeBody {
 const bad = (message: string, status = 400) => NextResponse.json({ error: message }, { status })
 
 async function authorize(request: Request) {
-  if (missingPushConfig().length > 0) return { error: bad('プッシュ通知がサーバで設定されていません', 503) }
+  const missing = missingPushConfig()
+  if (missing.length > 0) {
+    // 足りない環境変数の名前だけを返す（値は返さない）
+    return {
+      error: NextResponse.json(
+        { error: `プッシュ通知がサーバで設定されていません（不足: ${missing.join(', ')}）`, missing },
+        { status: 503 },
+      ),
+    }
+  }
   const userId = await userIdFromRequest(request)
   if (!userId) return { error: bad('サインインが必要です', 401) }
   return { userId }
