@@ -10,6 +10,9 @@ import type { NextConfig } from 'next'
  * ビルド時の制約だけが増えるため。
  */
 const nextConfig: NextConfig = {
+  experimental: {
+    agentUpgrade: 'security',
+  },
   /**
    * 開発サーバーをスマホの実機から開くための許可。
    * 開発サーバーは localhost 以外から開発用リソースを取りに来ると拒否するので、
