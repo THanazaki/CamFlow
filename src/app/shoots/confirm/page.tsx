@@ -18,6 +18,7 @@ import {
   ShootOptionsFields,
   ShootPaymentFields,
 } from '@/components/forms/ShootOptionsFields'
+import { ShootConfirmedDialog } from '@/components/shoots/ShootConfirmedDialog'
 import {
   confirmShoot,
   type ShootConfirmInput,
@@ -26,6 +27,7 @@ import {
   type ShootPaymentInput,
 } from '@/lib/actions/shoots'
 import { getActiveUserId } from '@/lib/auth/session'
+import { googleCalendarUrl } from '@/lib/google-calendar'
 import { currentShootOfSession, findModelPrompts } from '@/lib/queries/model-candidates'
 import { nextPathAfterSave } from '@/lib/new-model-prompt'
 import { categoryHasModel } from '@/lib/shoot-category'
@@ -60,6 +62,11 @@ function ShootConfirm() {
   const [form, setForm] = useState<ShootConfirmInput>(EMPTY)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 確定した後、閉じるまで出す画面の内容
+  const [confirmed, setConfirmed] = useState<{
+    calendarUrl: string
+    newModelId: string | null
+  } | null>(null)
 
   const pickerId = useId()
 
@@ -132,8 +139,8 @@ function ShootConfirm() {
       // 同名モデルの選択画面でキャンセルしたら、登録せず入力に戻る
       if (!modelChoices) return
       const { newModelId } = await confirmShoot(userId, { ...form, modelChoices })
+      setConfirmed({ calendarUrl: googleCalendarUrl(form), newModelId })
       setForm(EMPTY)
-      router.push(nextPathAfterSave(newModelId, '/'))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -216,6 +223,16 @@ function ShootConfirm() {
       </form>
 
       {modelChoiceDialog}
+
+      {confirmed && (
+        <ShootConfirmedDialog
+          calendarUrl={confirmed.calendarUrl}
+          onClose={() => {
+            setConfirmed(null)
+            router.push(nextPathAfterSave(confirmed.newModelId, '/'))
+          }}
+        />
+      )}
     </div>
   )
 }
