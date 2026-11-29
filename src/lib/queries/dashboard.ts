@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { linkModelName } from '@/lib/model-link-name'
 import type { LocalModel, LocalSession, LocalVenue } from '@/lib/db/types'
 import { isSlotFinished, slotEndMs } from '@/lib/slot-time'
 
@@ -183,8 +184,9 @@ export async function loadDashboard(now: Date = new Date()): Promise<DashboardDa
   // 枠 → モデル名
   const modelNamesBySlot = new Map<string, string[]>()
   for (const sm of slotModels) {
-    const name = modelMap.get(sm.model_id)?.name
-    if (!name) continue
+    const model = modelMap.get(sm.model_id)
+    if (!model) continue
+    const name = linkModelName(sm, model)
     const list = modelNamesBySlot.get(sm.slot_id) ?? []
     list.push(name)
     modelNamesBySlot.set(sm.slot_id, list)
@@ -192,8 +194,9 @@ export async function loadDashboard(now: Date = new Date()): Promise<DashboardDa
 
   const modelNamesByHistory = new Map<string, string[]>()
   for (const hm of historyModels) {
-    const name = modelMap.get(hm.model_id)?.name
-    if (!name) continue
+    const model = modelMap.get(hm.model_id)
+    if (!model) continue
+    const name = linkModelName(hm, model)
     const list = modelNamesByHistory.get(hm.shoot_history_id) ?? []
     list.push(name)
     modelNamesByHistory.set(hm.shoot_history_id, list)

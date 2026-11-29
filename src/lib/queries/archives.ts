@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import type { LocalShootHistory, LocalSession, LocalSlot, LocalVenue } from '@/lib/db/types'
 import type { FeePaymentTiming } from '@/lib/fee-payment'
+import { linkModelName } from '@/lib/model-link-name'
 import type { PlaceCategory } from '@/lib/place-category'
 import { DEFAULT_SHOOT_CATEGORY, fallbackShootTitle, type ShootCategory } from '@/lib/shoot-category'
 import { isSlotFinished } from '@/lib/slot-time'
@@ -28,9 +29,9 @@ export interface ShootRecord {
   venueName: string | null
   /** 2か所目以降のロケ地名（屋外の過去撮影のみ）。名前はマスタの今の名前 */
   extraVenueNames: string[]
-  /** 登録時の名義（改名後も変わらない）。表示に使う */
+  /** 当時の名義（登録・確定で入力した名前。改名後も変わらない）。表示と編集フォームの初期値に使う */
   modelNames: string[]
-  /** 今のモデル名（modelNames と同じ順）。編集フォームの初期値と統計に使う */
+  /** 今のモデル名（modelNames と同じ順）。モデル単位の統計と検索に使う */
   currentModelNames: string[]
   /** 紐づくモデルの旧名義（model_former_names）。検索だけに使う */
   formerModelNames: string[]
@@ -139,7 +140,7 @@ function modelsBy<K extends string>(
     if (!name) continue
     result.set(link[key], [
       ...(result.get(link[key]) ?? []),
-      { id: link.model_id, name: link.model_name || name, currentName: name, formerNames: formerById.get(link.model_id) ?? [] },
+      { id: link.model_id, name: linkModelName(link, { name }), currentName: name, formerNames: formerById.get(link.model_id) ?? [] },
     ])
   }
   return result

@@ -1,5 +1,6 @@
 import type { ReservationInput } from '@/lib/actions/reservations'
 import { db } from '@/lib/db'
+import { linkModelName } from '@/lib/model-link-name'
 import type { FeePaymentTiming } from '@/lib/fee-payment'
 import type { Enums } from '@/types/database'
 import { DEFAULT_SHOOT_CATEGORY } from '@/lib/shoot-category'
@@ -57,8 +58,9 @@ export async function loadReservationSchedule(): Promise<ReservationRow[]> {
   }
   const modelNamesBySlot = new Map<string, string[]>()
   for (const sm of slotModels) {
-    const name = modelMap.get(sm.model_id)?.name
-    if (!name) continue
+    const model = modelMap.get(sm.model_id)
+    if (!model) continue
+    const name = linkModelName(sm, model)
     const list = modelNamesBySlot.get(sm.slot_id) ?? []
     list.push(name)
     modelNamesBySlot.set(sm.slot_id, list)
@@ -158,16 +160,14 @@ export async function loadReservationInput(sessionId: string): Promise<Reservati
   const slot = (await db.slots.where('session_id').equals(sessionId).toArray())
     .filter((s) => !s.deleted_at)
     .sort((a, b) => a.slot_no - b.slot_no)[0]
-  const link = slot
-    ? (await db.slot_models.where('slot_id').equals(slot.id).toArray())[0]
-    : undefined
-  const model = link ? await db.models.get(link.model_id) : undefined
-  const extraLinks = slot
-    ? (await db.slot_models.where('slot_id').equals(slot.id).toArray()).slice(1)
-    : []
-  const extraModels = (await db.models.bulkGet(extraLinks.map((l) => l.model_id))).filter(
-    (m) => m && !m.deleted_at,
-  )
+  const links = slot ? await db.slot_models.where('slot_id').equals(slot.id).toArray() : []
+  const linkedModels = await db.models.bulkGet(links.map((l) => l.model_id))
+  // 編集フォームには当時の名義を入れる（保存し直しても名義が変わらないように）
+  const names = links.flatMap((link, i) => {
+    const model = linkedModels[i]
+    // 2人目以降は、削除したモデルを出さない
+    return model && (i === 0 || !model.deleted_at) ? [linkModelName(link, model)] : []
+  })
   const organizer = session.organizer_id ? await db.organizers.get(session.organizer_id) : undefined
   const venue = session.venue_id ? await db.venues.get(session.venue_id) : undefined
 
@@ -176,8 +176,8 @@ export async function loadReservationInput(sessionId: string): Promise<Reservati
     // 撮影会名は撮影会マスタの名前。未入力で作った予約は紐づいていないので空
     eventName: organizer && !organizer.deleted_at ? organizer.name : '',
     shootCategory: session.shoot_category ?? DEFAULT_SHOOT_CATEGORY,
-    modelName: model?.name ?? '',
-    extraModelNames: extraModels.map((m) => m!.name),
+    modelName: names[0] ?? '',
+    extraModelNames: names.slice(1),
     concept: session.concept ?? '',
     venueName: venue && !venue.deleted_at ? venue.name : (session.venue_name ?? ''),
     shootDate: session.session_date,
@@ -207,7 +207,7 @@ export interface ReservationOutcomeRow {
 }
 
 /**
- * 予約情報に入れたモデルごとの、予約成功・予約失敗の回数と最近の日時。
+ * 予約情報に入れたモデルごとの、予約成功・予約失敗の回数と最近の日時。モデル単位の集計なので名前は今の名前。
  *
  * 予約情報入力を通した撮影（`booking_opens_at` がある）だけを数える。
  * - 予約失敗: 予約中のまま枠が中止の予約（予約スケジュールの「予約失敗」）

@@ -7,14 +7,12 @@ import {
 } from '@/lib/shoot-category'
 import { createRow, deleteRow, softDeleteRow, updateRow } from '@/lib/sync/mutations'
 
-import { registeredModelName } from './model-link'
 
 import {
-  modelChoiceKey,
+  resolveShootModels,
+  slotModelLinks,
   reconcileModelLinks,
-  resolveModel,
   resolveShootEvent,
-  resolveShootModel,
   type ModelChoices,
   resolveOrganizer,
   toFeePaymentColumns,
@@ -77,24 +75,6 @@ function normalize(name: string): string {
   return name.trim().toLowerCase()
 }
 
-/**
- * 1人目のモデルに、2人目以降のモデル（resolve で照合し、無ければ作る）を足した id の一覧。
- * 1人目が無い（モデルを指定しない区分）なら空
- */
-async function resolveExtraModels(
-  firstId: string | undefined,
-  modelNames: string[],
-  resolve: (name: string) => Promise<{ id: string }>,
-): Promise<string[]> {
-  if (!firstId) return []
-  const ids = [firstId]
-  for (const name of modelNames.slice(1)) {
-    const extra = await resolve(name)
-    if (!ids.includes(extra.id)) ids.push(extra.id)
-  }
-  return ids
-}
-
 export async function createReservation(
   userId: string,
   input: ReservationInput,
@@ -116,10 +96,14 @@ export async function createReservation(
   // モデルはマスタに実体が要る（slot_models.model_id は NOT NULL で
   // テキストのフォールバックが無い）。モデル名と撮影会名の組み合わせが無ければ作る
   const eventName = input.eventName.trim()
-  const resolve = (name: string) =>
-    resolveModel(userId, name, eventName, { choice: input.modelChoices?.[modelChoiceKey(name)] })
-  const model = hasModel ? await resolve(modelName) : null
-  const modelIds = await resolveExtraModels(model?.id, modelNames, resolve)
+  const { entries, newModelId } = await resolveShootModels(
+    userId,
+    modelNames,
+    // 新しい予約は、今の紐づけが無いので撮影会名との組み合わせ（か選択画面の結果）で解決する
+    { name: eventName, organizerId: null, unchanged: false },
+    [],
+    input.modelChoices,
+  )
 
   // 場所は venue_name のフォールバックがあるので、マスタに無ければ作らない。
   // 予約段階で場所マスタが増え続けるのを避ける
@@ -159,16 +143,16 @@ export async function createReservation(
     storage_urls: [],
   })
 
-  for (const modelId of modelIds) {
+  for (const entry of entries) {
     await createRow('slot_models', {
       user_id: userId,
       slot_id: slotId,
-      model_id: modelId,
-      model_name: await registeredModelName(modelId),
+      model_id: entry.modelId,
+      model_name: entry.name,
     })
   }
 
-  return { sessionId, newModelId: model?.created ? model.id : null }
+  return { sessionId, newModelId }
 }
 
 /**
@@ -200,14 +184,14 @@ export async function updateReservation(
   // 書き込む前に検証する
   const options = toShootOptionColumns(input)
   const eventName = input.eventName.trim()
-  const currentIds = (await db.slot_models.where('slot_id').equals(slot.id).toArray()).map(
-    (l) => l.model_id,
-  )
   const event = await resolveShootEvent(userId, eventName, session)
-  const resolve = (name: string) =>
-    resolveShootModel(userId, name, event, currentIds, input.modelChoices?.[modelChoiceKey(name)])
-  const model = hasModel ? await resolve(modelName) : null
-  const modelIds = await resolveExtraModels(model?.id, modelNames, resolve)
+  const { entries, newModelId } = await resolveShootModels(
+    userId,
+    modelNames,
+    event,
+    await slotModelLinks(slot.id),
+    input.modelChoices,
+  )
 
   const venue = (await db.venues.toArray()).find(
     (v) => !v.deleted_at && normalize(v.name) === normalize(venueName),
@@ -235,24 +219,20 @@ export async function updateReservation(
   })
 
   const links = await db.slot_models.where('slot_id').equals(slot.id).toArray()
-  await reconcileModelLinks(links, modelIds, {
-    replace: async (linkId, modelId) =>
-      updateRow('slot_models', linkId, {
-        model_id: modelId,
-        model_name: await registeredModelName(modelId),
-      }),
+  await reconcileModelLinks(links, entries, {
+    update: (linkId, values) => updateRow('slot_models', linkId, values),
     remove: (linkId) => deleteRow('slot_models', linkId),
-    add: async (modelId) => {
+    add: async (entry) => {
       await createRow('slot_models', {
         user_id: userId,
         slot_id: slot.id,
-        model_id: modelId,
-        model_name: await registeredModelName(modelId),
+        model_id: entry.modelId,
+        model_name: entry.name,
       })
     },
   })
 
-  return { sessionId, newModelId: model?.created ? model.id : null }
+  return { sessionId, newModelId }
 }
 
 /**

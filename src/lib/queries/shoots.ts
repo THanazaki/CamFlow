@@ -1,5 +1,6 @@
 import { db } from '@/lib/db'
 import type { FeePaymentTiming } from '@/lib/fee-payment'
+import { linkModelName } from '@/lib/model-link-name'
 import { readModelAccounts, type ModelAccountEntry } from '@/lib/model-accounts'
 import type { PlaceCategory } from '@/lib/place-category'
 import { DEFAULT_SHOOT_CATEGORY, type ShootCategory } from '@/lib/shoot-category'
@@ -102,13 +103,15 @@ export async function loadConfirmableReservations(): Promise<ConfirmableReservat
         .sort((a, b) => a.slot_no - b.slot_no)[0]
       // 予約失敗にした予約は選べない（予約スケジュールで予約成功に変えてから確定する）
       if (slot?.shoot_status === 'cancelled') return null
-      const slotModelList = slot
+      // 予約したときの名義。削除したモデルは出さない
+      const names = slot
         ? slotModels
             .filter((sm) => sm.slot_id === slot.id)
-            .map((sm) => modelMap.get(sm.model_id))
-            .filter((m) => m && !m.deleted_at)
+            .flatMap((sm) => {
+              const m = modelMap.get(sm.model_id)
+              return m && !m.deleted_at ? [linkModelName(sm, m)] : []
+            })
         : []
-      const model = slotModelList[0]
 
       // 予約時の start_at は撮影日の 0 時を仮置きしている。
       // 0:00 のままなら未入力扱いにして、確定時に入れてもらう
@@ -121,12 +124,12 @@ export async function loadConfirmableReservations(): Promise<ConfirmableReservat
 
       return {
         sessionId: session.id,
-        label: `${session.session_date} ${session.title}${model ? ` / ${model.name}` : ''}`,
+        label: `${session.session_date} ${session.title}${names[0] ? ` / ${names[0]}` : ''}`,
         // 撮影会名は撮影会マスタの名前。未入力の予約は紐づいていないので空（title はコンセプトなどの代わりの名前）
         eventName: organizerName(session.organizer_id),
         shootCategory: session.shoot_category ?? DEFAULT_SHOOT_CATEGORY,
-        modelName: model?.name ?? '',
-        extraModelNames: slotModelList.slice(1).map((m) => m!.name),
+        modelName: names[0] ?? '',
+        extraModelNames: names.slice(1),
         concept: session.concept ?? '',
         venueName: session.venue_id
           ? (venueMap.get(session.venue_id)?.name ?? session.venue_name ?? '')
@@ -170,7 +173,7 @@ export async function loadConfirmedShoots(now: Date = new Date()): Promise<Confi
     const model = modelMap.get(sm.model_id)
     if (!model) continue
     const list = modelsBySlot.get(sm.slot_id) ?? []
-    list.push({ name: model.name, accounts: readModelAccounts(model) })
+    list.push({ name: linkModelName(sm, model), accounts: readModelAccounts(model) })
     modelsBySlot.set(sm.slot_id, list)
   }
 

@@ -106,7 +106,7 @@ describe('同名モデルの選択画面の対象', () => {
       await updateReservation(sessionId, reservation({ eventName }))
 
       expect(await liveModels()).toHaveLength(2)
-      expect((await currentShootOfSession(sessionId))?.modelIds).toEqual([model.id])
+      expect((await currentShootOfSession(sessionId))?.links.map((l) => l.modelId)).toEqual([model.id])
       expect((await db.models.get(model.id))?.sub_affiliations).toEqual([])
     },
   )
@@ -119,7 +119,7 @@ describe('同名モデルの選択画面の対象', () => {
     const [prompt] = await findModelPrompts({ modelName: '葵', eventName: '秋の撮影会' }, current)
 
     expect(prompt.candidates.map((c) => [c.id, c.isCurrent])).toEqual([
-      [current!.modelIds[0], true],
+      [current!.links[0].modelId, true],
       [other, false],
     ])
   })

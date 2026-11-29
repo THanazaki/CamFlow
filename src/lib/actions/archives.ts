@@ -6,14 +6,15 @@ import { createRow, deleteRow, softDeleteRow, updateRow } from '@/lib/sync/mutat
 
 import {
   reconcileModelLinks,
-  modelChoiceKey,
   resolveVenue,
   resolveShootEvent,
-  resolveShootModel,
+  resolveShootModels,
+  toCurrentLinks,
+  type CurrentLink,
+  type ModelEntry,
   type EventOrganizerRow,
   type ShootDetailsInput,
 } from './shoots'
-import { registeredModelName } from './model-link'
 
 /**
  * 過去撮影登録の書き込み。
@@ -42,7 +43,7 @@ async function prepareShootHistory(
   userId: string,
   input: ShootHistoryInput,
   current?: EventOrganizerRow,
-  currentModelIds: string[] = [],
+  currentLinks: CurrentLink[] = [],
 ) {
   const hasModel = categoryHasModel(input.shootCategory)
   // 欄を隠す前の入力が残っていても、モデルを指定しない区分では使わない
@@ -62,15 +63,13 @@ async function prepareShootHistory(
   }
 
   const event = await resolveShootEvent(userId, eventName, current)
-  const choiceOf = (name: string) => input.modelChoices?.[modelChoiceKey(name)]
-  const model = hasModel
-    ? await resolveShootModel(userId, modelName, event, currentModelIds, choiceOf(modelName))
-    : null
-  const extraIds: string[] = []
-  for (const name of modelNames.slice(1)) {
-    const extra = await resolveShootModel(userId, name, event, currentModelIds, choiceOf(name))
-    if (extra.id !== model?.id && !extraIds.includes(extra.id)) extraIds.push(extra.id)
-  }
+  const { entries, newModelId } = await resolveShootModels(
+    userId,
+    modelNames,
+    event,
+    currentLinks,
+    input.modelChoices,
+  )
   const venueId = await resolveVenue(userId, venueName, input.placeCategory, { registerLocation: true })
   // 2か所目以降のロケ地（屋外だけ）。1か所目が空なら追加分も持たない
   const extraVenueIds: string[] = []
@@ -84,8 +83,8 @@ async function prepareShootHistory(
 
   return {
     extraVenueIds,
-    modelIds: model ? [model.id, ...extraIds] : [],
-    newModelId: model?.created ? model.id : null,
+    entries,
+    newModelId,
     values: {
       shoot_date: input.shootDate,
       title: eventName || concept || fallbackShootTitle(input.shootCategory, modelName),
@@ -105,7 +104,7 @@ export async function createShootHistory(
   userId: string,
   input: ShootHistoryInput,
 ): Promise<{ historyId: string; newModelId: string | null }> {
-  const { modelIds, newModelId, values, extraVenueIds } = await prepareShootHistory(userId, input)
+  const { entries, newModelId, values, extraVenueIds } = await prepareShootHistory(userId, input)
 
   const historyId = await createRow('shoot_history', {
     user_id: userId,
@@ -120,8 +119,8 @@ export async function createShootHistory(
   })
 
   // outbox は順に送信されるので、親 → 子の順に作れば FK の順序は保たれる
-  for (const modelId of modelIds) {
-    await addHistoryModel(userId, historyId, modelId)
+  for (const entry of entries) {
+    await addHistoryModel(userId, historyId, entry)
   }
   for (const venueId of extraVenueIds) {
     await addHistoryVenue(userId, historyId, venueId)
@@ -141,23 +140,19 @@ export async function updateShootHistory(
     throw new Error('撮影が見つかりませんでした')
   }
   const links = await db.shoot_history_models.where('shoot_history_id').equals(historyId).toArray()
-  const { modelIds, values, extraVenueIds } = await prepareShootHistory(
+  const { entries, values, extraVenueIds } = await prepareShootHistory(
     userId,
     input,
     history,
-    links.map((l) => l.model_id),
+    await toCurrentLinks(links),
   )
 
   await updateRow('shoot_history', historyId, values)
 
-  await reconcileModelLinks(links, modelIds, {
-    replace: async (linkId, modelId) =>
-      updateRow('shoot_history_models', linkId, {
-        model_id: modelId,
-        model_name: await registeredModelName(modelId),
-      }),
+  await reconcileModelLinks(links, entries, {
+    update: (linkId, values) => updateRow('shoot_history_models', linkId, values),
     remove: (linkId) => deleteRow('shoot_history_models', linkId),
-    add: (modelId) => addHistoryModel(userId, historyId, modelId),
+    add: (entry) => addHistoryModel(userId, historyId, entry),
   })
 
   // 追加ロケ地は、無くなったものを消し、増えたものを足す
@@ -178,12 +173,12 @@ async function addHistoryVenue(userId: string, historyId: string, venueId: strin
   })
 }
 
-async function addHistoryModel(userId: string, historyId: string, modelId: string): Promise<void> {
+async function addHistoryModel(userId: string, historyId: string, entry: ModelEntry): Promise<void> {
   await createRow('shoot_history_models', {
     user_id: userId,
     shoot_history_id: historyId,
-    model_id: modelId,
-    model_name: await registeredModelName(modelId),
+    model_id: entry.modelId,
+    model_name: entry.name,
     fee: 0,
     payment_status: 'paid',
   })

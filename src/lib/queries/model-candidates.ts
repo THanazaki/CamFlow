@@ -1,4 +1,14 @@
-import { findModelsByName, hasAffiliation, isSameEvent, modelChoiceKey, type EventOrganizerRow } from '@/lib/actions/shoots'
+import {
+  findModelsByName,
+  hasAffiliation,
+  isSameEvent,
+  modelChoiceKey,
+  pickCurrentModel,
+  slotModelLinks,
+  toCurrentLinks,
+  type CurrentLink,
+  type EventOrganizerRow,
+} from '@/lib/actions/shoots'
 import { db } from '@/lib/db'
 import type { LocalModel } from '@/lib/db/types'
 import { readModelAccounts, type ModelAccountEntry } from '@/lib/model-accounts'
@@ -47,7 +57,8 @@ export interface ModelPrompt {
 /** 編集・確定する元の撮影 */
 export interface CurrentShoot {
   event: EventOrganizerRow
-  modelIds: string[]
+  /** 紐づくモデルと当時の名義 */
+  links: CurrentLink[]
 }
 
 /** 予約・確定済みの撮影イベントの、今のモデル（最初の枠）。sessionId が空なら undefined */
@@ -59,8 +70,7 @@ export async function currentShootOfSession(sessionId: string, slotId?: string):
     : (await db.slots.where('session_id').equals(sessionId).toArray())
         .filter((s) => !s.deleted_at)
         .sort((a, b) => a.slot_no - b.slot_no)[0]
-  const links = slot ? await db.slot_models.where('slot_id').equals(slot.id).toArray() : []
-  return { event: session, modelIds: links.map((l) => l.model_id) }
+  return { event: session, links: slot ? await slotModelLinks(slot.id) : [] }
 }
 
 /** 撮影情報検索の1件（枠 or 過去撮影）の、今のモデル */
@@ -75,14 +85,14 @@ export async function currentShootOfRecord(
   const history = await db.shoot_history.get(id)
   if (!history) return undefined
   const links = await db.shoot_history_models.where('shoot_history_id').equals(id).toArray()
-  return { event: history, modelIds: links.map((l) => l.model_id) }
+  return { event: history, links: await toCurrentLinks(links) }
 }
 
 /**
  * 登録の前に選択画面を出すモデル名を、入力順に返す。同名（別名義を含む）のモデルがいる名前は、
  * 撮影会名や所属に関係なく毎回対象になる。
  *
- * ただし編集・確定（current あり）で、撮影会名を変えず、今のモデルと同じ名前のままなら、
+ * ただし編集・確定（current あり）で、撮影会名を変えず、今のモデルと同じ名前（当時の名義を含む）のままなら、
  * 新しく登録するのではないので対象にしない。
  */
 export async function findModelPrompts(
@@ -94,12 +104,12 @@ export async function findModelPrompts(
   const keepCurrent = current ? isSameEvent(input.eventName.trim(), current.event) : false
   const targets: { name: string; models: LocalModel[] }[] = []
   for (const name of collectModelNames(input.modelName, input.extraModelNames)) {
-    const models = await findModelsByName(name)
+    const models = await findModelsByName(name, current?.links)
     if (models.length === 0) continue
-    if (keepCurrent && models.some((m) => current!.modelIds.includes(m.id))) continue
+    if (keepCurrent && pickCurrentModel(name, models, current!.links)) continue
     targets.push({ name, models })
   }
-  return buildPrompts(targets, eventName, current?.modelIds ?? [], now)
+  return buildPrompts(targets, eventName, current?.links.map((l) => l.modelId) ?? [], now)
 }
 
 /**

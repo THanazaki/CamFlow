@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import type { LocalModel } from '@/lib/db/types'
 import { feePaymentHasDate, type FeePaymentTiming } from '@/lib/fee-payment'
+import { linkModelName } from '@/lib/model-link-name'
 import { categoryHasMeetingPoint, type PlaceCategory } from '@/lib/place-category'
 import {
   categoryHasModel,
@@ -11,8 +12,6 @@ import {
 import { isSlotFinished } from '@/lib/slot-time'
 import { normalizeStorageUrls } from '@/lib/storage-urls'
 import { createRow, deleteRow, updateRow } from '@/lib/sync/mutations'
-
-import { registeredModelName } from './model-link'
 
 /**
  * 確定撮影情報入力の書き込み。
@@ -144,6 +143,17 @@ export function minutesBetween(date: string, start: string, end: string): number
 }
 
 /**
+ * 撮影に紐づけるモデルと、当時の名義（入力した名前）。
+ * 撮影の編集・確定では、今の紐づけを `CurrentLink` として渡す
+ */
+export interface ModelEntry {
+  modelId: string
+  name: string
+}
+
+export type CurrentLink = ModelEntry
+
+/**
  * 確定と編集で共通の処理。入力を検証してカラムに変換し、モデルと撮影会をマスタと突き合わせる。
  * current は更新する既存の session。
  */
@@ -151,7 +161,7 @@ async function prepareShoot(
   userId: string,
   input: ShootFormInput,
   current?: EventOrganizerRow,
-  currentModelIds: string[] = [],
+  currentLinks: CurrentLink[] = [],
 ) {
   const hasModel = categoryHasModel(input.shootCategory)
   // 欄を隠す前に入力した名前が残っていても、モデルを指定しない区分では使わない
@@ -179,17 +189,13 @@ async function prepareShoot(
 
   // ── モデル・撮影会 ───────────────────────────────────────
   const event = await resolveShootEvent(userId, eventName, current)
-  const choiceOf = (name: string) => input.modelChoices?.[modelChoiceKey(name)]
-  const model = hasModel
-    ? await resolveShootModel(userId, modelName, event, currentModelIds, choiceOf(modelName))
-    : null
-  // 2人目以降も1人目と同じく照合する
-  const extraIds: string[] = []
-  for (const name of modelNames.slice(1)) {
-    const extra = await resolveShootModel(userId, name, event, currentModelIds, choiceOf(name))
-    if (extra.id !== model?.id && !extraIds.includes(extra.id)) extraIds.push(extra.id)
-  }
-  const modelIds = model ? [model.id, ...extraIds] : []
+  const { entries, newModelId } = await resolveShootModels(
+    userId,
+    modelNames,
+    event,
+    currentLinks,
+    input.modelChoices,
+  )
 
   // ── 場所 ─────────────────────────────────────────────────
   const venueId = await resolveVenue(userId, venueName, input.placeCategory, { registerLocation: false })
@@ -208,8 +214,8 @@ async function prepareShoot(
   }
 
   return {
-    modelIds,
-    newModelId: model?.created ? model.id : null,
+    entries,
+    newModelId,
     sessionValues,
     startAt: toIso(input.shootDate, input.startTime),
     minutes,
@@ -231,9 +237,9 @@ export async function confirmShoot(
     userId,
     input,
     reservation,
-    reservationSlot ? await slotModelIds(reservationSlot.id) : [],
+    reservationSlot ? await slotModelLinks(reservationSlot.id) : [],
   )
-  const { modelIds, newModelId, startAt, minutes, options } = prepared
+  const { entries, newModelId, startAt, minutes, options } = prepared
   const sessionValues = {
     ...prepared.sessionValues,
     // 予約が通った、または予約を通さず確定した撮影
@@ -250,7 +256,7 @@ export async function confirmShoot(
 
     if (!slot) {
       const slotId = await createSlot(userId, sessionId, startAt, minutes, options)
-      for (const modelId of modelIds) await ensureSlotModel(userId, slotId, modelId)
+      for (const entry of entries) await ensureSlotModel(userId, slotId, entry)
       return { sessionId, slotId, newModelId }
     }
 
@@ -260,54 +266,66 @@ export async function confirmShoot(
       ...options,
     })
     // 予約時のモデルから変えた場合は付け替える。モデルなしの区分に変えた場合は外す
-    await linkSlotModels(userId, slot.id, modelIds)
+    await linkSlotModels(userId, slot.id, entries)
     return { sessionId, slotId: slot.id, newModelId }
   }
 
   // ── 予約を通さず直接登録する ─────────────────────────────
   const sessionId = await createRow('sessions', { user_id: userId, ...sessionValues })
   const slotId = await createSlot(userId, sessionId, startAt, minutes, options)
-  for (const modelId of modelIds) await ensureSlotModel(userId, slotId, modelId)
+  for (const entry of entries) await ensureSlotModel(userId, slotId, entry)
   return { sessionId, slotId, newModelId }
 }
 
-async function slotModelIds(slotId: string): Promise<string[]> {
-  return (await db.slot_models.where('slot_id').equals(slotId).toArray()).map((l) => l.model_id)
+/** 枠の今の紐づけと、それぞれの当時の名義 */
+export async function slotModelLinks(slotId: string): Promise<CurrentLink[]> {
+  return toCurrentLinks(await db.slot_models.where('slot_id').equals(slotId).toArray())
+}
+
+export async function toCurrentLinks(
+  links: { model_id: string; model_name?: string | null }[],
+): Promise<CurrentLink[]> {
+  const models = await db.models.bulkGet(links.map((l) => l.model_id))
+  return links.map((link, i) => ({
+    modelId: link.model_id,
+    name: linkModelName(link, models[i] ?? { name: '' }),
+  }))
 }
 
 /**
- * 紐づけ（slot_models / shoot_history_models）を指定のモデルの集合に合わせる。
+ * 紐づけ（slot_models / shoot_history_models）を、指定のモデルと当時の名義に合わせる。
  * 外れるモデルと増えるモデルは順に付け替える（作り直すとモデル料や納品の記録が消える）。
- * 余った分は外す／追加する。空なら全て外す。
+ * 余った分は外す／追加する。空なら全て外す。残るモデルは、名義が変わっていれば直す。
  */
 export async function reconcileModelLinks(
-  links: { id: string; model_id: string }[],
-  modelIds: string[],
+  links: { id: string; model_id: string; model_name?: string | null }[],
+  entries: ModelEntry[],
   ops: {
-    replace: (linkId: string, modelId: string) => Promise<void>
+    update: (linkId: string, values: { model_id?: string; model_name: string }) => Promise<void>
     remove: (linkId: string) => Promise<void>
-    add: (modelId: string) => Promise<void>
+    add: (entry: ModelEntry) => Promise<void>
   },
 ): Promise<void> {
-  const removed = links.filter((l) => !modelIds.includes(l.model_id))
-  const added = modelIds.filter((id) => !links.some((l) => l.model_id === id))
+  for (const link of links) {
+    const kept = entries.find((e) => e.modelId === link.model_id)
+    if (kept && kept.name !== link.model_name) await ops.update(link.id, { model_name: kept.name })
+  }
+  const removed = links.filter((l) => !entries.some((e) => e.modelId === l.model_id))
+  const added = entries.filter((e) => !links.some((l) => l.model_id === e.modelId))
   for (let i = 0; i < Math.max(removed.length, added.length); i++) {
-    if (removed[i] && added[i]) await ops.replace(removed[i].id, added[i])
-    else if (removed[i]) await ops.remove(removed[i].id)
+    if (removed[i] && added[i]) {
+      await ops.update(removed[i].id, { model_id: added[i].modelId, model_name: added[i].name })
+    } else if (removed[i]) await ops.remove(removed[i].id)
     else await ops.add(added[i])
   }
 }
 
-async function linkSlotModels(userId: string, slotId: string, modelIds: string[]): Promise<void> {
+async function linkSlotModels(userId: string, slotId: string, entries: ModelEntry[]): Promise<void> {
   const links = await db.slot_models.where('slot_id').equals(slotId).toArray()
-  await reconcileModelLinks(links, modelIds, {
-    replace: async (linkId, modelId) =>
-      updateRow('slot_models', linkId, {
-        model_id: modelId,
-        model_name: await registeredModelName(modelId),
-      }),
+  await reconcileModelLinks(links, entries, {
+    update: (linkId, values) => updateRow('slot_models', linkId, values),
     remove: (linkId) => deleteRow('slot_models', linkId),
-    add: (modelId) => ensureSlotModel(userId, slotId, modelId),
+    add: (entry) => ensureSlotModel(userId, slotId, entry),
   })
 }
 
@@ -347,13 +365,37 @@ export async function resolveVenue(
 
 /**
  * 名前に当たるモデル（削除済みを除く）。今の名前に加えて、別名義（旧名義。model_former_names）も探す。
- * 旧名義で入力しても、同じモデルとして見つかるようにするため
+ * 旧名義で入力しても、同じモデルとして見つかるようにするため。
+ * currentLinks（編集中の撮影の紐づけ）を渡すと、当時の名義が同じモデルも含める。
+ * 別名義に残さず改名したモデルも、当時の名義のまま保存できるようにするため
  */
-export async function findModelsByName(name: string): Promise<LocalModel[]> {
+export async function findModelsByName(
+  name: string,
+  currentLinks: CurrentLink[] = [],
+): Promise<LocalModel[]> {
   const key = normalize(name)
   const [models, formerNames] = await Promise.all([db.models.toArray(), db.model_former_names.toArray()])
-  const formerIds = new Set(formerNames.filter((f) => normalize(f.name) === key).map((f) => f.model_id))
-  return models.filter((m) => !m.deleted_at && (normalize(m.name) === key || formerIds.has(m.id)))
+  const ids = new Set([
+    ...formerNames.filter((f) => normalize(f.name) === key).map((f) => f.model_id),
+    ...currentLinks.filter((l) => normalize(l.name) === key).map((l) => l.modelId),
+  ])
+  return models.filter((m) => !m.deleted_at && (normalize(m.name) === key || ids.has(m.id)))
+}
+
+/**
+ * 撮影の編集で、入力した名前のままの今のモデル。当時の名義が同じものを優先し、
+ * 無ければ今の名前か別名義が当たる紐づけ先。無ければ undefined
+ */
+export function pickCurrentModel(
+  name: string,
+  matched: LocalModel[],
+  currentLinks: CurrentLink[],
+): LocalModel | undefined {
+  const bySnapshot = currentLinks.find((l) => normalize(l.name) === normalize(name))
+  return (
+    matched.find((m) => m.id === bySnapshot?.modelId) ??
+    matched.find((m) => currentLinks.some((l) => l.modelId === m.id))
+  )
 }
 
 /** 撮影会名が空のまま登録したモデルの所属 */
@@ -378,16 +420,16 @@ export async function resolveModel(
   {
     anyAffiliation = false,
     choice,
-    preferIds = [],
+    currentLinks = [],
   }: {
     anyAffiliation?: boolean
     /** 既存のモデルの id か `NEW_MODEL_CHOICE`（`ShootDetailsInput.modelChoices` の値） */
     choice?: string
-    /** 今の撮影が紐づいているモデル。撮影会名が空のとき、同名なら最初に探すモデルより優先する */
-    preferIds?: string[]
+    /** 今の撮影の紐づけ。撮影会名が空のとき、同名なら最初に探すモデルより優先する */
+    currentLinks?: CurrentLink[]
   } = {},
 ): Promise<{ id: string; created: boolean }> {
-  const models = await findModelsByName(modelName)
+  const models = await findModelsByName(modelName, currentLinks)
   const affiliation = eventName.trim() || FREE_AFFILIATION
   const isFree = !eventName.trim()
 
@@ -408,7 +450,7 @@ export async function resolveModel(
   const sameAffiliation = models.find((m) => hasAffiliation(m, affiliation))
   const unset = models.find((m) => !m.affiliation)
 
-  const preferred = isFree && !anyAffiliation ? freeCandidates(models).find((m) => preferIds.includes(m.id)) : undefined
+  const preferred = isFree && !anyAffiliation ? freeCandidates(models).find((m) => currentLinks.some((l) => l.modelId === m.id)) : undefined
   if (preferred) return { id: preferred.id, created: false }
 
   const existing = anyAffiliation
@@ -491,22 +533,50 @@ export function isSameEvent(eventName: string, current: EventOrganizerRow): bool
 }
 
 /**
- * 撮影のモデルを返す。撮影会名を変えていない更新で、今のモデルと同じ名前なら今のモデルを使う。
+ * 撮影のモデルを返す。撮影会名を変えていない更新で、今のモデルと同じ名前（当時の名義を含む）なら今のモデルを使う。
  * 所属を手で変えたモデルが、更新のたびに別のモデルとして作られるのを防ぐため。
  */
 export async function resolveShootModel(
   userId: string,
   modelName: string,
   event: ShootEvent,
-  currentModelIds: string[],
+  currentLinks: CurrentLink[],
   choice?: string,
 ): Promise<{ id: string; created: boolean }> {
   if (!choice && event.unchanged) {
-    const matched = await findModelsByName(modelName)
-    const current = matched.find((m) => currentModelIds.includes(m.id))
+    const matched = await findModelsByName(modelName, currentLinks)
+    const current = pickCurrentModel(modelName, matched, currentLinks)
     if (current) return { id: current.id, created: false }
   }
-  return resolveModel(userId, modelName, event.name, { choice, preferIds: currentModelIds })
+  return resolveModel(userId, modelName, event.name, { choice, currentLinks })
+}
+
+/**
+ * 入力したモデル名（1人目 → 追加分）を順に解決して、紐づけるモデルと当時の名義を返す。
+ * 名義は入力した名前。同じモデルになった2つ目以降の名前は捨てる。
+ * newModelId は1人目を新しく登録したときの id
+ */
+export async function resolveShootModels(
+  userId: string,
+  modelNames: string[],
+  event: ShootEvent,
+  currentLinks: CurrentLink[],
+  choices?: ModelChoices,
+): Promise<{ entries: ModelEntry[]; newModelId: string | null }> {
+  const entries: ModelEntry[] = []
+  let newModelId: string | null = null
+  for (const [i, name] of modelNames.entries()) {
+    const model = await resolveShootModel(
+      userId,
+      name,
+      event,
+      currentLinks,
+      choices?.[modelChoiceKey(name)],
+    )
+    if (i === 0 && model.created) newModelId = model.id
+    if (!entries.some((e) => e.modelId === model.id)) entries.push({ modelId: model.id, name })
+  }
+  return { entries, newModelId }
 }
 
 /** 撮影会マスタの行を返す。空なら null。同名が無ければ作る */
@@ -594,11 +664,11 @@ export async function updateConfirmedShoot(
     throw new Error(STORAGE_URLS_LOCKED_MESSAGE)
   }
   const session = await db.sessions.get(slot.session_id)
-  const { modelIds, sessionValues, startAt, minutes, options } = await prepareShoot(
+  const { entries, sessionValues, startAt, minutes, options } = await prepareShoot(
     userId,
     input,
     session,
-    await slotModelIds(slotId),
+    await slotModelLinks(slotId),
   )
 
   await updateRow('sessions', slot.session_id, sessionValues)
@@ -609,7 +679,7 @@ export async function updateConfirmedShoot(
     ...options,
   })
 
-  await linkSlotModels(userId, slotId, modelIds)
+  await linkSlotModels(userId, slotId, entries)
 }
 
 /** 撮影料とオプションの更新。確定撮影情報画面から呼ぶ */
@@ -632,18 +702,18 @@ export async function markFeePaid(slotId: string): Promise<void> {
 }
 
 /** 同じモデルが既に紐づいていれば何もしない（unique(slot_id, model_id) 違反を避ける） */
-async function ensureSlotModel(userId: string, slotId: string, modelId: string): Promise<void> {
+async function ensureSlotModel(userId: string, slotId: string, entry: ModelEntry): Promise<void> {
   const existing = await db.slot_models
     .where('slot_id')
     .equals(slotId)
-    .filter((sm) => sm.model_id === modelId)
+    .filter((sm) => sm.model_id === entry.modelId)
     .first()
   if (existing) return
   await createRow('slot_models', {
     user_id: userId,
     slot_id: slotId,
-    model_id: modelId,
-    model_name: await registeredModelName(modelId),
+    model_id: entry.modelId,
+    model_name: entry.name,
   })
 }
 

@@ -345,7 +345,7 @@ describe('撮影会名が空（フリー）のモデルの確認', () => {
   it('今の撮影が紐づくモデルを優先する', async () => {
     const first = await resolveModel(USER, '葵', '')
     const second = await resolveModel(USER, '葵', '', { choice: 'new' })
-    const kept = await resolveModel(USER, '葵', '', { preferIds: [second.id] })
+    const kept = await resolveModel(USER, '葵', '', { currentLinks: [{ modelId: second.id, name: '葵' }] })
     expect(kept.id).toBe(second.id)
     expect(first.id).not.toBe(second.id)
   })

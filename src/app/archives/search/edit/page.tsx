@@ -81,8 +81,9 @@ function toFormValues(record: ShootRecord): ShootFormInput {
     // 撮影会名を空にして登録した撮影は、title がコンセプトなどの代わりの名前なので入れない
     eventName: record.eventName ?? '',
     shootCategory: record.shootCategory ?? DEFAULT_SHOOT_CATEGORY,
-    modelName: record.currentModelNames[0] ?? '',
-    extraModelNames: record.currentModelNames.slice(1),
+    // 当時の名義を入れる（保存し直しても名義が変わらないように）
+    modelName: record.modelNames[0] ?? '',
+    extraModelNames: record.modelNames.slice(1),
     concept: record.concept ?? '',
     placeCategory: record.placeCategory ?? DEFAULT_PLACE_CATEGORY,
     venueName: record.venueName ?? '',

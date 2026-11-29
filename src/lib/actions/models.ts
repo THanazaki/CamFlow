@@ -120,7 +120,7 @@ export async function updateModel(modelId: string, input: ModelInput): Promise<U
   return { createdOrganizers }
 }
 
-/** 登録時の名義（model_name）が空の紐づけに、改名前の名前を入れる */
+/** 当時の名義（model_name）が空の紐づけに、改名・統合の前の名前を入れる */
 async function keepRegisteredName(modelId: string, oldName: string): Promise<void> {
   for (const row of await db.slot_models.where('model_id').equals(modelId).toArray()) {
     if (row.model_name == null) await updateRow('slot_models', row.id, { model_name: oldName })
@@ -253,6 +253,9 @@ export async function mergeModelInto(targetId: string, sourceId: string): Promis
   const targetSlots = new Set(
     (await db.slot_models.where('model_id').equals(targetId).toArray()).map((r) => r.slot_id),
   )
+  // 名義を持たない古い明細は、付け替えると統合先の名前で表示されるので、統合前の名前を残す
+  await keepRegisteredName(sourceId, source.name)
+
   for (const row of await db.slot_models.where('model_id').equals(sourceId).toArray()) {
     if (targetSlots.has(row.slot_id)) await deleteRow('slot_models', row.id)
     else await updateRow('slot_models', row.id, { model_id: targetId })
