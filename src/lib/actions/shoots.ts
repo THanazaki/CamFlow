@@ -543,10 +543,11 @@ export async function resolveShootModel(
   currentLinks: CurrentLink[],
   choice?: string,
 ): Promise<{ id: string; created: boolean }> {
-  if (!choice && event.unchanged) {
+  if (event.unchanged) {
     const matched = await findModelsByName(modelName, currentLinks)
     const current = pickCurrentModel(modelName, matched, currentLinks)
-    if (current) return { id: current.id, created: false }
+    // 選択画面で今のモデルを選び直した場合も含む（所属は変えない）
+    if (current && (!choice || choice === current.id)) return { id: current.id, created: false }
   }
   return resolveModel(userId, modelName, event.name, { choice, currentLinks })
 }

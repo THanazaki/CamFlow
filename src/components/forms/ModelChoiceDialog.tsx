@@ -172,7 +172,6 @@ function Candidate({
   onSelect: () => void
 }) {
   const detailId = useId()
-  const addsAffiliation = eventName !== '' && !c.matchesEvent
 
   return (
     <div className={optionClass(checked)}>
@@ -225,7 +224,7 @@ function Candidate({
           {c.nextShootDate && <Detail term="次の予定">{c.nextShootDate}</Detail>}
           <Detail term="登録日">{c.registeredDate}</Detail>
         </dl>
-        {addsAffiliation && (
+        {c.addsAffiliation && (
           <p className="text-muted mt-1 text-xs">選ぶと、所属に「{eventName}」を追加します</p>
         )}
       </div>

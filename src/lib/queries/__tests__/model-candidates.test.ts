@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { createShootHistory, type ShootHistoryInput } from '@/lib/actions/archives'
+import { createShootHistory, updateShootHistory, type ShootHistoryInput } from '@/lib/actions/archives'
 import { createReservation, updateReservation, type ReservationInput } from '@/lib/actions/reservations'
 import { createWishlistModel, updateWishlistModel } from '@/lib/actions/wishlist'
 import { db } from '@/lib/db'
 import { createRow } from '@/lib/sync/mutations'
 
-import { currentShootOfSession, findModelPrompts, findWishModelPrompt } from '../model-candidates'
+import { currentShootOfRecord, currentShootOfSession, findModelPrompts, findWishModelPrompt } from '../model-candidates'
 
 const USER = '11111111-1111-4111-8111-111111111111'
 
@@ -85,7 +85,7 @@ describe('同名モデルの選択画面の対象', () => {
     const unshot = await addModel('葵', 'フリー')
     await db.models.update(unshot, { sns_accounts: [{ service: 'x', value: '@aoi' }] })
 
-    const [prompt] = await findModelPrompts({ modelName: '葵', eventName: '' }, undefined, new Date('2026-11-01'))
+    const [prompt] = await findModelPrompts({ modelName: '葵', eventName: '' }, undefined, { now: new Date('2026-11-01') })
 
     expect(prompt.candidates.map((c) => c.lastShoot?.date ?? null)).toEqual(['2026-05-01', '2026-04-01', null])
     expect(prompt.candidates[0]).toMatchObject({ shootCount: 1, lastShoot: { eventName: '春の撮影会' } })
@@ -136,6 +136,47 @@ describe('同名モデルの選択画面の対象', () => {
     await expect(createReservation(USER, reservation({ modelChoices: { 葵: 'missing' } }))).rejects.toThrow(
       '見つかりません',
     )
+  })
+})
+
+describe('撮影が終わった記録の編集', () => {
+  const ask = async (historyId: string, input = history()) =>
+    findModelPrompts(input, await currentShootOfRecord('history', historyId), { askUnchanged: true })
+  const linked = async () => (await db.shoot_history_models.toArray()).map((l) => l.model_id)
+
+  it('何も変えなくても毎回聞き、今のモデルを示す。選び直しても所属は変えない', async () => {
+    const { historyId } = await createShootHistory(USER, history())
+    const [model] = await liveModels()
+    await db.models.update(model.id, { affiliation: '事務所' })
+
+    const [prompt] = await ask(historyId)
+    expect(prompt.candidates).toMatchObject([{ id: model.id, isCurrent: true, addsAffiliation: false }])
+    await updateShootHistory(USER, historyId, history({ modelChoices: { 葵: model.id } }))
+
+    expect(await linked()).toEqual([model.id])
+    expect((await db.models.get(model.id))?.sub_affiliations).toEqual([])
+  })
+
+  it('同名の別のモデルに付け替えられる。撮影会名が所属に無ければ追加する', async () => {
+    const { historyId } = await createShootHistory(USER, history())
+    const other = await addModel('葵', '秋の撮影会')
+
+    const [prompt] = await ask(historyId)
+    expect(prompt.candidates.find((c) => c.id === other)).toMatchObject({ isCurrent: false, addsAffiliation: true })
+    await updateShootHistory(USER, historyId, history({ modelChoices: { 葵: other } }))
+
+    expect(await linked()).toEqual([other])
+    expect((await db.models.get(other))?.sub_affiliations).toEqual(['春の撮影会'])
+  })
+
+  it('新規を選ぶと、別のモデルに分けられる', async () => {
+    const { historyId } = await createShootHistory(USER, history())
+    const before = await linked()
+
+    await updateShootHistory(USER, historyId, history({ modelChoices: { 葵: 'new' } }))
+
+    expect(await liveModels()).toHaveLength(2)
+    expect(await linked()).not.toEqual(before)
   })
 })
 

@@ -39,8 +39,10 @@ export interface ModelCandidate {
   registeredDate: string
   /** 入力した撮影会名が所属にある */
   matchesEvent: boolean
-  /** 編集中の撮影が今紐づいているモデル */
+  /** 編集中の撮影で、この名前が今紐づいているモデル */
   isCurrent: boolean
+  /** このモデルを選んで保存すると、撮影会名が所属に追加される */
+  addsAffiliation: boolean
 }
 
 /** 選択画面の1回分（モデル名1つ） */
@@ -94,22 +96,34 @@ export async function currentShootOfRecord(
  *
  * ただし編集・確定（current あり）で、撮影会名を変えず、今のモデルと同じ名前（当時の名義を含む）のままなら、
  * 新しく登録するのではないので対象にしない。
+ * askUnchanged（撮影が終わった記録の編集）では、そのモデルも対象にする（紐づけ先を選び直せるように）。
  */
 export async function findModelPrompts(
   input: { modelName: string; extraModelNames?: string[]; eventName: string },
   current?: CurrentShoot,
-  now: Date = new Date(),
+  { askUnchanged = false, now = new Date() }: { askUnchanged?: boolean; now?: Date } = {},
 ): Promise<ModelPrompt[]> {
   const eventName = input.eventName.trim()
   const keepCurrent = current ? isSameEvent(input.eventName.trim(), current.event) : false
-  const targets: { name: string; models: LocalModel[] }[] = []
+  const targets: PromptTarget[] = []
   for (const name of collectModelNames(input.modelName, input.extraModelNames)) {
     const models = await findModelsByName(name, current?.links)
     if (models.length === 0) continue
-    if (keepCurrent && pickCurrentModel(name, models, current!.links)) continue
-    targets.push({ name, models })
+    const currentId = current ? pickCurrentModel(name, models, current.links)?.id : undefined
+    if (keepCurrent && currentId && !askUnchanged) continue
+    // 撮影会名を変えずに今のモデルを選び直しても、所属は変えない
+    targets.push({ name, models, currentId, keptId: keepCurrent ? currentId : undefined })
   }
-  return buildPrompts(targets, eventName, current?.links.map((l) => l.modelId) ?? [], now)
+  return buildPrompts(targets, eventName, now)
+}
+
+interface PromptTarget {
+  name: string
+  models: LocalModel[]
+  /** 編集中の撮影で、この名前が今紐づいているモデル */
+  currentId?: string
+  /** 選んでも所属を変えないモデル */
+  keptId?: string
 }
 
 /**
@@ -125,14 +139,13 @@ export async function findWishModelPrompt(
   if (!name) return null
   const models = await findModelsByName(name)
   if (models.length === 0 || models.some((m) => m.id === currentModelId)) return null
-  const [prompt] = await buildPrompts([{ name, models }], '', [], now)
+  const [prompt] = await buildPrompts([{ name, models }], '', now)
   return prompt
 }
 
 async function buildPrompts(
-  targets: { name: string; models: LocalModel[] }[],
+  targets: PromptTarget[],
   eventName: string,
-  currentModelIds: string[],
   now: Date,
 ): Promise<ModelPrompt[]> {
   if (targets.length === 0) return []
@@ -144,7 +157,7 @@ async function buildPrompts(
   ])
   const shootsOf = (records: ShootRecord[], id: string) => records.filter((r) => r.modelIds.includes(id))
 
-  const toCandidate = (m: LocalModel): ModelCandidate => {
+  const toCandidate = (m: LocalModel, { currentId, keptId }: PromptTarget): ModelCandidate => {
     const shot = shootsOf(past, m.id)
     return {
       id: m.id,
@@ -159,16 +172,17 @@ async function buildPrompts(
       // 自動で作った直後のローカル行にも created_at はある
       registeredDate: m.created_at.slice(0, 10),
       matchesEvent: eventName !== '' && hasAffiliation(m, eventName),
-      isCurrent: currentModelIds.includes(m.id),
+      isCurrent: m.id === currentId,
+      addsAffiliation: eventName !== '' && m.id !== keptId && !hasAffiliation(m, eventName),
     }
   }
 
-  return targets.map(({ name, models }) => ({
-    key: modelChoiceKey(name),
-    inputName: name,
+  return targets.map((target) => ({
+    key: modelChoiceKey(target.name),
+    inputName: target.name,
     eventName,
     // 今のモデル、撮影会名が所属にあるモデル、最近撮影したモデルの順
-    candidates: models.map(toCandidate).sort(
+    candidates: target.models.map((m) => toCandidate(m, target)).sort(
       (a, b) =>
         Number(b.isCurrent) - Number(a.isCurrent) ||
         Number(b.matchesEvent) - Number(a.matchesEvent) ||

@@ -134,10 +134,13 @@ function ShootEditForm({ record, returnTo }: { record: ShootRecord; returnTo: st
         return
       }
       // 新規登録と同様に、同名のモデルがいれば選んでもらう。
-      // モデル名と撮影会名を変えていないモデルは、今のモデルのままなので聞かない
+      // 撮影が終わった記録は、モデル名と撮影会名を変えていなくても毎回聞く（紐づけ先を選び直せるように）。
+      // 撮影前の撮影では、変えていないモデルは今のままなので聞かない
       const modelChoices = categoryHasModel(form.shootCategory)
         ? await askModelChoices(
-            await findModelPrompts(form, await currentShootOfRecord(record.source, record.id)),
+            await findModelPrompts(form, await currentShootOfRecord(record.source, record.id), {
+              askUnchanged: record.finished,
+            }),
           )
         : {}
       if (!modelChoices) return
