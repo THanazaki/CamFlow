@@ -175,6 +175,15 @@ describe('撮影時・登録時の名義', () => {
     ])
   })
 
+  it('撮影日時を過ぎた確定撮影は、終了前でも過去の撮影として扱う', async () => {
+    const { slotId } = await confirmShoot(USER, confirmation({ startTime: '13:00', endTime: '15:00' }))
+
+    // 撮影の最中
+    const during = await loadShootArchive(new Date('2026-06-01T14:00:00'))
+    expect(during).toMatchObject([{ id: slotId, past: true }])
+    expect(await loadShootArchive(new Date('2026-06-01T12:00:00'))).toEqual([])
+  })
+
   it('現在名・旧名（別名義）・当時名のどれでも検索できる', async () => {
     await createShootHistory(USER, history({ modelName: '当時名' }))
     const { id } = await onlyModel()
