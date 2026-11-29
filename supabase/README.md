@@ -76,7 +76,7 @@ node supabase/tests/schema.test.mjs
 - `seed.sql` が通り、再実行しても件数が増えないこと
 - `slots.end_at` が `start_at + planned_minutes + extended_minutes` に追従すること
 - `updated_at` が update で進むこと
-- 不正な書き込みが弾かれること — 枠番号重複 / 同一枠へのモデル二重登録 / タイマー状態の不整合 / `paid` なのに `paid_at` が null / `delivered` なのに `delivered_at` が null / 撮影履歴のあるモデルの物理削除 / 他ユーザーの親レコード参照 / モデル同名重複 / 負の金額
+- 不正な書き込みが弾かれること — 枠番号重複 / 同一枠へのモデル二重登録 / タイマー状態の不整合 / `paid` なのに `paid_at` が null / `delivered` なのに `delivered_at` が null / 撮影履歴のあるモデルの物理削除 / 他ユーザーの親レコード参照 / 負の金額
 - タイマーの `idle → running → paused → running → finished → idle` が全て通ること
 - ビューの集計値が手計算と一致すること
 - RLS: 別ユーザーからは全テーブル・全ビューが0件、anon は参照不可、他人の `user_id` を指定した insert が `with check` で拒否されること

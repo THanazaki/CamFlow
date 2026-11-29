@@ -5,10 +5,10 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense } from 'react'
 
+import { useModelChoiceDialog } from '@/components/forms/ModelChoiceDialog'
 import { ReservationForm } from '@/components/forms/ReservationForm'
 import { updateReservation } from '@/lib/actions/reservations'
-import { affiliationConfirmMessage, findAffiliationConflict } from '@/lib/actions/shoots'
-import { chooseExtraFreeModels, chooseFreeModel } from '@/lib/free-model-choice'
+import { currentShootOfSession, findModelPrompts } from '@/lib/queries/model-candidates'
 import { nextPathAfterSave } from '@/lib/new-model-prompt'
 import { loadReservationInput } from '@/lib/queries/reservations'
 import { categoryHasModel } from '@/lib/shoot-category'
@@ -25,6 +25,7 @@ export default function ReservationEditPage() {
 
 function ReservationEdit() {
   const router = useRouter()
+  const { askModelChoices, modelChoiceDialog } = useModelChoiceDialog()
   const id = useSearchParams().get('id') ?? ''
   const initial = useLiveQuery(() => loadReservationInput(id), [id], 'loading' as const)
 
@@ -49,46 +50,30 @@ function ReservationEdit() {
   }
 
   return (
-    <ReservationForm
-      key={id}
-      initial={initial}
-      submitLabel="変更を保存"
-      secondary={{ label: 'キャンセル', href: SCHEDULE }}
-      header={
-        <header>
-          <h1 className="text-2xl font-semibold tracking-tight">予約の編集</h1>
-          <p className="text-muted mt-1 text-sm">登録した予約の内容を変更します。</p>
-        </header>
-      }
-      onSubmit={async (form) => {
-        let addAffiliation = false
-        const conflict = categoryHasModel(form.shootCategory)
-          ? await findAffiliationConflict(form.modelName, form.eventName, id)
-          : null
-        if (conflict) {
-          // キャンセルなら登録は続け、同名の別モデルとして登録する
-          addAffiliation = confirm(affiliationConfirmMessage(conflict))
+    <>
+      {modelChoiceDialog}
+      <ReservationForm
+        key={id}
+        initial={initial}
+        submitLabel="変更を保存"
+        secondary={{ label: 'キャンセル', href: SCHEDULE }}
+        header={
+          <header>
+            <h1 className="text-2xl font-semibold tracking-tight">予約の編集</h1>
+            <p className="text-muted mt-1 text-sm">登録した予約の内容を変更します。</p>
+          </header>
         }
-        const freeModel = categoryHasModel(form.shootCategory)
-          ? await chooseFreeModel(form.modelName, form.eventName, id)
-          : undefined
-        const extraFreeModels = categoryHasModel(form.shootCategory)
-          ? await chooseExtraFreeModels(
-              form.modelName,
-              form.extraModelNames,
-              form.eventName,
-              id,
-            )
-          : undefined
-        const { newModelId } = await updateReservation(id, {
-          ...form,
-          addAffiliation,
-          freeModel,
-          extraFreeModels,
-        })
-        // 「戻る」で編集画面に戻らないよう、履歴を置き換える
-        router.replace(nextPathAfterSave(newModelId, SCHEDULE))
-      }}
-    />
+        onSubmit={async (form) => {
+          const modelChoices = categoryHasModel(form.shootCategory)
+            ? await askModelChoices(await findModelPrompts(form, await currentShootOfSession(id)))
+            : {}
+          // 同名モデルの選択画面でキャンセルしたら、保存せず入力に戻る
+          if (!modelChoices) return
+          const { newModelId } = await updateReservation(id, { ...form, modelChoices })
+          // 「戻る」で編集画面に戻らないよう、履歴を置き換える
+          router.replace(nextPathAfterSave(newModelId, SCHEDULE))
+        }}
+      />
+    </>
   )
 }

@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import { useModelChoiceDialog } from '@/components/forms/ModelChoiceDialog'
 import {
   EMPTY_SHOOT_DETAILS,
   MemoField,
@@ -11,12 +12,10 @@ import {
 import { StorageUrlsField } from '@/components/forms/StorageUrlsField'
 import { createShootHistory, localToday } from '@/lib/actions/archives'
 import {
-  affiliationConfirmMessage,
-  findAffiliationConflict,
   type ShootDetailsInput,
 } from '@/lib/actions/shoots'
 import { getActiveUserId } from '@/lib/auth/session'
-import { chooseExtraFreeModels, chooseFreeModel } from '@/lib/free-model-choice'
+import { findModelPrompts } from '@/lib/queries/model-candidates'
 import { nextPathAfterSave } from '@/lib/new-model-prompt'
 import { shootRecordHref } from '@/lib/queries/archives'
 import { categoryHasModel } from '@/lib/shoot-category'
@@ -27,6 +26,7 @@ const EMPTY_STORAGE_URLS = ['']
 
 export default function ArchiveNewPage() {
   const router = useRouter()
+  const { askModelChoices, modelChoiceDialog } = useModelChoiceDialog()
   const [details, setDetails] = useState<ShootDetailsInput>(EMPTY_SHOOT_DETAILS)
   const [storageUrls, setStorageUrls] = useState<string[]>(EMPTY_STORAGE_URLS)
   const [saving, setSaving] = useState(false)
@@ -52,30 +52,15 @@ export default function ArchiveNewPage() {
         )
         return
       }
-      let addAffiliation = false
-      const conflict = categoryHasModel(details.shootCategory)
-        ? await findAffiliationConflict(details.modelName, details.eventName)
-        : null
-      if (conflict) {
-        // キャンセルなら登録は続け、同名の別モデルとして登録する
-        addAffiliation = confirm(affiliationConfirmMessage(conflict))
-      }
-      const freeModel = categoryHasModel(details.shootCategory)
-        ? await chooseFreeModel(details.modelName, details.eventName)
-        : undefined
-      const extraFreeModels = categoryHasModel(details.shootCategory)
-        ? await chooseExtraFreeModels(
-            details.modelName,
-            details.extraModelNames,
-            details.eventName,
-          )
-        : undefined
+      const modelChoices = categoryHasModel(details.shootCategory)
+        ? await askModelChoices(await findModelPrompts(details))
+        : {}
+      // 同名モデルの選択画面でキャンセルしたら、登録せず入力に戻る
+      if (!modelChoices) return
       const { historyId, newModelId } = await createShootHistory(userId, {
         ...details,
         storageUrls,
-        addAffiliation,
-        freeModel,
-        extraFreeModels,
+        modelChoices,
       })
       clear()
       router.push(nextPathAfterSave(
@@ -142,6 +127,8 @@ export default function ArchiveNewPage() {
           </span>
         </div>
       </form>
+
+      {modelChoiceDialog}
     </div>
   )
 }

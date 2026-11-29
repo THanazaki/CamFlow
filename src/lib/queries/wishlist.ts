@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 /** 撮影希望モデル登録の一覧の1行 */
 export interface WishlistRow {
   id: string
+  modelId: string
   modelName: string
   /** モデルマスタの所属（メイン）。未設定は null */
   modelAffiliation: string | null
@@ -24,6 +25,7 @@ export async function loadWishlist(): Promise<WishlistRow[]> {
       return [
         {
           id: wish.id,
+          modelId: model.id,
           modelName: model.name,
           modelAffiliation: model.affiliation ?? null,
           eventName: wish.event_name,

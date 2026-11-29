@@ -84,8 +84,10 @@
 | 遡及登録 | `shoot_history` / `shoot_history_models` / `shoot_history_venues` | 過去撮影登録 |
 
 ### マスタ（4種）
-- `models`: モデルマスタ。**モデル名と所属（撮影会名）の組み合わせで見分ける**（撮影会ごとに同名の別人がいる）。
-  予約・確定・過去撮影の入力で組み合わせが新しければ自動で登録する（`resolveModel`、`docs/仕様書.md` 8.12.2）。
+- `models`: モデルマスタ。**同じ名前・同じ所属の別人がいるので、名前と所属に一意制約は無い。**
+  モデルを登録する入力で同名のモデルがいれば、撮影会名に関係なく毎回、同じモデルか新規かの選択画面を出す
+  （`ModelChoiceDialog` / `queries/model-candidates.ts`、`docs/仕様書.md` 8.12.2）。モデルを入力する画面を足すときも必ず通すこと。
+  確認なしでモデルを統合・削除しない
   所属はメイン（`affiliation`）とそれ以外（`sub_affiliations`）があり、照合ではどちらも見る。
   編集画面で撮影会マスタに無い所属を保存すると、撮影会マスタにも登録する（「フリー」は除く）
   - モデルアカウントは `sns_accounts`（配列。同じ種類を複数持てる）。`sns_links` は古い行を読むための互換用で、
@@ -178,7 +180,7 @@
 - **開発サーバー起動**: `npm run dev`
 - **ビルド確認**: `npm run build`（Service Worker の生成を含む）
 - **オフライン動作確認**: `npm run build && npm start`（dev では SW が無効）
-- **テスト**: `npm test`（単体テスト398項目） / `npm run test:schema`（DBスキーマ179項目）
+- **テスト**: `npm test`（単体テスト408項目） / `npm run test:schema`（DBスキーマ179項目）
 - **型生成**: `npm run db:types`（要 Supabase ローカルスタック）
 
 ### 環境メモ

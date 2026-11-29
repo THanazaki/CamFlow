@@ -256,28 +256,17 @@ describe('撮影会名の変更とモデルの所属', () => {
     expect(await affiliationsOf(subMerged)).toEqual({ main: '春', subs: ['フリー'] })
   })
 
-  it('書き換えると同じ名前・同じ所属のモデルができるなら、エラーにして何も変えない', async () => {
+  it('書き換えで同じ名前・同じ所属のモデルができても、別のモデルのまま書き換える', async () => {
     const id = await addOrganizer('秋')
     const a = await addModel('葵', '秋')
     const b = await addModel('葵', '春')
-    const outboxBefore = await db._outbox.count()
 
-    await expect(updateOrganizer(id, input({ name: '春', baseLocation: '東京' }))).rejects.toThrow(
-      'モデル「葵」の所属が他のモデルと重なります',
-    )
+    await updateOrganizer(id, input({ name: '春' }))
 
-    expect((await db.organizers.get(id))?.name).toBe('秋')
-    expect(await affiliationsOf(a)).toEqual({ main: '秋', subs: [] })
+    expect(await affiliationsOf(a)).toEqual({ main: '春', subs: [] })
     expect(await affiliationsOf(b)).toEqual({ main: '春', subs: [] })
-    expect(await db._outbox.count()).toBe(outboxBefore)
-  })
-
-  it('その他の所属どうしが重なる場合もエラー', async () => {
-    const id = await addOrganizer('秋')
-    await addModel('葵', 'フリー', ['秋'])
-    await addModel('葵', '事務所', ['春'])
-
-    await expect(updateOrganizer(id, input({ name: '春' }))).rejects.toThrow('所属が他のモデルと重なります')
+    expect((await db.models.get(a))?.deleted_at).toBeFalsy()
+    expect((await db.models.get(b))?.deleted_at).toBeFalsy()
   })
 
   it('名前が違うモデルどうしなら、所属が同じになっても問題ない', async () => {

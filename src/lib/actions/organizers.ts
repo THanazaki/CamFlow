@@ -4,8 +4,6 @@ import { cleanAccounts, type ModelAccountEntry } from '@/lib/model-accounts'
 import { updateRow } from '@/lib/sync/mutations'
 import type { Json } from '@/types/database'
 
-import { affiliationKeys } from './models'
-
 /** 撮影会マスタの編集の入力。入力欄の値のまま持つ */
 export interface OrganizerInput {
   name: string
@@ -85,32 +83,9 @@ export async function updateOrganizer(organizerId: string, input: OrganizerInput
     throw new Error(`「${name}」は既に登録されています`)
   }
 
-  // 書き込む前に、所属の書き換えでモデルが重ならないか確かめる
   const liveModels = (await db.models.toArray()).filter((m) => !m.deleted_at)
+  // 書き換えで同じ名前・同じ所属のモデルができても、同名の別人として扱う（入力のときに選択画面で選ぶ）
   const changes = name === organizer.name ? [] : affiliationChanges(liveModels, organizer.name, name)
-  const after = new Map(
-    liveModels.map((m) => [m.id, { name: m.name, keys: affiliationKeys(m.affiliation, m.sub_affiliations) }]),
-  )
-  for (const change of changes) {
-    after.set(change.model.id, {
-      name: change.model.name,
-      keys: affiliationKeys(change.affiliation, change.subAffiliations),
-    })
-  }
-  for (const change of changes) {
-    const own = after.get(change.model.id)!
-    const conflict = [...after].some(
-      ([id, other]) =>
-        id !== change.model.id &&
-        normalize(other.name) === normalize(own.name) &&
-        other.keys.some((k) => own.keys.includes(k)),
-    )
-    if (conflict) {
-      throw new Error(
-        `撮影会名を「${name}」に変えると、モデル「${change.model.name}」の所属が他のモデルと重なります。先にモデルマスタで所属を整理してください`,
-      )
-    }
-  }
 
   await updateRow('organizers', organizerId, {
     name,

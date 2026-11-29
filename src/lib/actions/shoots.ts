@@ -42,23 +42,21 @@ export interface ShootDetailsInput {
   shootDate: string
   /** メモ。省略時は空 */
   memo?: string
-  /** 同名で所属が違うモデルがいるとき、新規作成せず撮影会名をそのモデルの所属に加える */
-  addAffiliation?: boolean
   /**
-   * 撮影会名が空（フリー）で、同名のフリーのモデルがマスタにいるときの選択。
-   * そのモデルの id を入れると同じモデルとして使い、'new' なら同名の別モデルとして新規登録する。
-   * 省略時は従来どおり、最初に見つかった同名のフリーのモデルを使う
+   * 同名のモデルがマスタにいるときの、選択画面での選択。キーは `modelChoiceKey(モデル名)`。
+   * 既存のモデルの id なら同じモデルとして使い、`NEW_MODEL_CHOICE` なら同名の別モデルとして新規登録する。
+   * 該当するモデル名が無ければ、モデル名と撮影会名の組み合わせで照合する
    */
-  freeModel?: string
-  /**
-   * 2人目以降のモデルの freeModel。キーは `freeModelKey(モデル名)`。
-   * 該当するモデル名が無ければ従来どおり
-   */
-  extraFreeModels?: Record<string, string>
+  modelChoices?: ModelChoices
 }
 
-/** `extraFreeModels` のキー */
-export function freeModelKey(modelName: string): string {
+export type ModelChoices = Record<string, string>
+
+/** 同名の別モデルとして新規登録する選択 */
+export const NEW_MODEL_CHOICE = 'new'
+
+/** `modelChoices` のキー */
+export function modelChoiceKey(modelName: string): string {
   return normalize(modelName)
 }
 
@@ -181,18 +179,14 @@ async function prepareShoot(
 
   // ── モデル・撮影会 ───────────────────────────────────────
   const event = await resolveShootEvent(userId, eventName, current)
+  const choiceOf = (name: string) => input.modelChoices?.[modelChoiceKey(name)]
   const model = hasModel
-    ? await resolveShootModel(userId, modelName, event, currentModelIds, {
-      addAffiliation: input.addAffiliation,
-      freeModel: input.freeModel,
-    })
+    ? await resolveShootModel(userId, modelName, event, currentModelIds, choiceOf(modelName))
     : null
-  // 2人目以降は確認なしで、名前と撮影会名の組み合わせで照合する（無ければ作る）
+  // 2人目以降も1人目と同じく照合する
   const extraIds: string[] = []
   for (const name of modelNames.slice(1)) {
-    const extra = await resolveShootModel(userId, name, event, currentModelIds, {
-      freeModel: input.extraFreeModels?.[freeModelKey(name)],
-    })
+    const extra = await resolveShootModel(userId, name, event, currentModelIds, choiceOf(name))
     if (extra.id !== model?.id && !extraIds.includes(extra.id)) extraIds.push(extra.id)
   }
   const modelIds = model ? [model.id, ...extraIds] : []
@@ -373,6 +367,9 @@ export const FREE_AFFILIATION = 'フリー'
  * 撮影会名が空のときは、所属が「フリー」か未設定（この仕組みの前に作った行）の同名モデルを使う。
  *
  * anyAffiliation は名前だけで照合する（撮影希望）。同名が複数あれば「フリー」、所属なし、その他の順。
+ *
+ * choice は同名のモデルがいるときの選択画面の結果。指定すれば上の照合より優先する。
+ * 既存のモデルを選び、撮影会名がその所属に無ければ所属に追加する（撮影希望では追加しない）。
  */
 export async function resolveModel(
   userId: string,
@@ -380,14 +377,12 @@ export async function resolveModel(
   eventName: string,
   {
     anyAffiliation = false,
-    addAffiliation = false,
-    freeModel,
+    choice,
     preferIds = [],
   }: {
     anyAffiliation?: boolean
-    addAffiliation?: boolean
-    /** 撮影会名が空のとき、同名のフリーのモデルの id か 'new'（別モデルとして登録）。`FreeModelInput.freeModel` と同じ */
-    freeModel?: string
+    /** 既存のモデルの id か `NEW_MODEL_CHOICE`（`ShootDetailsInput.modelChoices` の値） */
+    choice?: string
     /** 今の撮影が紐づいているモデル。撮影会名が空のとき、同名なら最初に探すモデルより優先する */
     preferIds?: string[]
   } = {},
@@ -396,19 +391,23 @@ export async function resolveModel(
   const affiliation = eventName.trim() || FREE_AFFILIATION
   const isFree = !eventName.trim()
 
-  // メインの所属に加えて、追加した所属のどれかと一致すれば同じモデル
-  const sameAffiliation = models.find((m) =>
-    [m.affiliation ?? '', ...(m.sub_affiliations ?? [])].some(
-      (a) => normalize(a) === normalize(affiliation),
-    ),
-  )
+  if (choice === NEW_MODEL_CHOICE) return createModel(userId, modelName, affiliation)
+  if (choice) {
+    const chosen = models.find((m) => m.id === choice)
+    if (!chosen) {
+      throw new Error(`選んだモデル「${modelName}」が見つかりません。もう一度登録してください`)
+    }
+    if (!isFree && !anyAffiliation && !hasAffiliation(chosen, affiliation)) {
+      await updateRow('models', chosen.id, {
+        sub_affiliations: [...(chosen.sub_affiliations ?? []), affiliation],
+      })
+    }
+    return { id: chosen.id, created: false }
+  }
+
+  const sameAffiliation = models.find((m) => hasAffiliation(m, affiliation))
   const unset = models.find((m) => !m.affiliation)
 
-  if (isFree && !anyAffiliation && freeModel) {
-    const chosen = freeModel === 'new' ? undefined : freeCandidates(models).find((m) => m.id === freeModel)
-    if (chosen) return { id: chosen.id, created: false }
-    if (freeModel === 'new') return createFreeModel(userId, modelName, affiliation)
-  }
   const preferred = isFree && !anyAffiliation ? freeCandidates(models).find((m) => preferIds.includes(m.id)) : undefined
   if (preferred) return { id: preferred.id, created: false }
 
@@ -417,19 +416,20 @@ export async function resolveModel(
     : (sameAffiliation ?? (isFree ? unset : undefined))
   if (existing) return { id: existing.id, created: false }
 
-  // 同名で所属が違うモデルに、この撮影会名を所属として加える（確認画面でOKされたとき）
-  const target = addAffiliation && !isFree ? models[0] : undefined
-  if (target) {
-    await updateRow('models', target.id, {
-      sub_affiliations: [...(target.sub_affiliations ?? []), affiliation],
-    })
-    return { id: target.id, created: false }
-  }
-
-  return createFreeModel(userId, modelName, affiliation)
+  return createModel(userId, modelName, affiliation)
 }
 
-async function createFreeModel(
+/** メインの所属に加えて、追加した所属のどれかと一致するか */
+export function hasAffiliation(
+  model: { affiliation: string | null; sub_affiliations?: string[] },
+  affiliation: string,
+): boolean {
+  return [model.affiliation ?? '', ...(model.sub_affiliations ?? [])].some(
+    (a) => normalize(a) === normalize(affiliation),
+  )
+}
+
+async function createModel(
   userId: string,
   modelName: string,
   affiliation: string,
@@ -449,72 +449,6 @@ async function createFreeModel(
 /** 撮影会名が空のとき、同じモデルとして使われうるモデル（所属が「フリー」か未設定） */
 function freeCandidates<M extends { affiliation: string | null }>(models: M[]): M[] {
   return models.filter((m) => !m.affiliation || normalize(m.affiliation) === normalize(FREE_AFFILIATION))
-}
-
-/**
- * 撮影会名が空（フリー）の入力で、同じ名前のフリーのモデルが既にマスタにいるとき、そのモデルを返す。
- * 同名の別人かもしれないので、登録前に「同じモデルか」を確認するために使う。
- * 撮影会名が入っているとき、および既存の撮影の編集でモデル名を変えていないときは空。
- */
-export async function findFreeModelCandidates(
-  modelName: string,
-  eventName: string,
-  currentSessionId?: string,
-): Promise<{ id: string; name: string; affiliation: string | null; createdAt: string }[]> {
-  const name = modelName.trim()
-  if (eventName.trim() || !name) return []
-  const candidates = freeCandidates(await findModelsByName(name))
-  if (candidates.length === 0) return []
-  if (currentSessionId) {
-    const slotIds = (await db.slots.where('session_id').equals(currentSessionId).toArray()).map((s) => s.id)
-    const linked = await db.slot_models.where('slot_id').anyOf(slotIds).toArray()
-    if (linked.some((l) => candidates.some((c) => c.id === l.model_id))) return []
-  }
-  return candidates.map((m) => ({
-    id: m.id,
-    name: m.name,
-    affiliation: m.affiliation,
-    createdAt: m.created_at,
-  }))
-}
-
-export function freeModelConfirmMessage(c: { name: string; affiliation: string | null; createdAt: string }): string {
-  return `モデルマスタに撮影会名なし（フリー）の「${c.name}」（所属: ${c.affiliation || 'なし'}、登録日: ${c.createdAt.slice(0, 10)}）がいます。\n\n同じモデルとして登録しますか？\n（キャンセルすると、同名の別モデルとして登録します）`
-}
-
-/** 登録前の確認画面に出す、所属が合わない同名モデルの情報 */
-export interface AffiliationConflict {
-  name: string
-  affiliations: string[]
-  eventName: string
-}
-
-/**
- * 同名のモデルがマスタにいるが、撮影会名がどの所属とも合わないとき、そのモデルを返す。
- * 撮影会名が空、または既存の予約の撮影会名を変えていないときは null。
- */
-export async function findAffiliationConflict(
-  modelName: string,
-  eventName: string,
-  currentSessionId?: string,
-): Promise<AffiliationConflict | null> {
-  const event = eventName.trim()
-  const name = modelName.trim()
-  if (!event || !name) return null
-  if (currentSessionId) {
-    const current = await db.sessions.get(currentSessionId)
-    if (current && event === current.title) return null
-  }
-  const models = await findModelsByName(name)
-  if (models.length === 0) return null
-  const all = (m: (typeof models)[number]) =>
-    [m.affiliation ?? '', ...(m.sub_affiliations ?? [])].filter(Boolean)
-  if (models.some((m) => all(m).some((a) => normalize(a) === normalize(event)))) return null
-  return { name: models[0].name, affiliations: all(models[0]), eventName: event }
-}
-
-export function affiliationConfirmMessage(c: AffiliationConflict): string {
-  return `モデルマスタに「${c.name}」（所属: ${c.affiliations.join('、') || 'なし'}）がいますが、撮影会名「${c.eventName}」は所属にありません。\n\n同じモデルとして、所属に「${c.eventName}」を追加しますか？\n（キャンセルすると、同名の別モデルとして登録します）`
 }
 
 /** 撮影の入力から見た撮影会。モデルの照合と撮影会マスタの紐づけに使う */
@@ -537,7 +471,7 @@ export async function resolveShootEvent(
   eventName: string,
   current?: EventOrganizerRow,
 ): Promise<ShootEvent> {
-  if (current && eventName === current.title) {
+  if (current && isSameEvent(eventName, current)) {
     const organizer = current.organizer_id ? await db.organizers.get(current.organizer_id) : undefined
     return { name: organizer?.name ?? '', organizerId: current.organizer_id ?? null, unchanged: true }
   }
@@ -549,6 +483,14 @@ export async function resolveShootEvent(
 }
 
 /**
+ * 既存の撮影の撮影会名を変えていないか。
+ * 撮影会名が未入力の撮影は、フォームの撮影会名が空のままなら変えていない
+ */
+export function isSameEvent(eventName: string, current: EventOrganizerRow): boolean {
+  return eventName === current.title || (!eventName.trim() && !current.organizer_id)
+}
+
+/**
  * 撮影のモデルを返す。撮影会名を変えていない更新で、今のモデルと同じ名前なら今のモデルを使う。
  * 所属を手で変えたモデルが、更新のたびに別のモデルとして作られるのを防ぐため。
  */
@@ -557,18 +499,14 @@ export async function resolveShootModel(
   modelName: string,
   event: ShootEvent,
   currentModelIds: string[],
-  { addAffiliation = false, freeModel }: { addAffiliation?: boolean; freeModel?: string } = {},
+  choice?: string,
 ): Promise<{ id: string; created: boolean }> {
-  if (event.unchanged) {
+  if (!choice && event.unchanged) {
     const matched = await findModelsByName(modelName)
     const current = matched.find((m) => currentModelIds.includes(m.id))
     if (current) return { id: current.id, created: false }
   }
-  return resolveModel(userId, modelName, event.name, {
-    addAffiliation,
-    freeModel,
-    preferIds: currentModelIds,
-  })
+  return resolveModel(userId, modelName, event.name, { choice, preferIds: currentModelIds })
 }
 
 /** 撮影会マスタの行を返す。空なら null。同名が無ければ作る */

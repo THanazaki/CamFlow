@@ -6,7 +6,7 @@ import { createRow, deleteRow, softDeleteRow, updateRow } from '@/lib/sync/mutat
 
 import {
   reconcileModelLinks,
-  freeModelKey,
+  modelChoiceKey,
   resolveVenue,
   resolveShootEvent,
   resolveShootModel,
@@ -62,20 +62,13 @@ async function prepareShootHistory(
   }
 
   const event = await resolveShootEvent(userId, eventName, current)
+  const choiceOf = (name: string) => input.modelChoices?.[modelChoiceKey(name)]
   const model = hasModel
-    ? await resolveShootModel(
-        userId,
-        modelName,
-        event,
-        currentModelIds,
-        { addAffiliation: input.addAffiliation, freeModel: input.freeModel },
-      )
+    ? await resolveShootModel(userId, modelName, event, currentModelIds, choiceOf(modelName))
     : null
   const extraIds: string[] = []
   for (const name of modelNames.slice(1)) {
-    const extra = await resolveShootModel(userId, name, event, currentModelIds, {
-      freeModel: input.extraFreeModels?.[freeModelKey(name)],
-    })
+    const extra = await resolveShootModel(userId, name, event, currentModelIds, choiceOf(name))
     if (extra.id !== model?.id && !extraIds.includes(extra.id)) extraIds.push(extra.id)
   }
   const venueId = await resolveVenue(userId, venueName, input.placeCategory, { registerLocation: true })

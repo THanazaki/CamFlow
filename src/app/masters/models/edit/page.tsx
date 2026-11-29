@@ -119,21 +119,16 @@ function ModelEditForm({ model }: { model: ModelDetail }) {
     setError(null)
     setSaving(true)
     try {
-      // 別名義（保存済みも含む）と同じ名前のモデルがあれば、1件ずつ統合するか聞く
-      const candidates = await findMergeCandidates(model.id, form.aliases)
+      // 同じ人かもしれないモデル（別名義と同名、改名などで同名・同所属になる）は、1件ずつ統合するか聞く
+      const candidates = await findMergeCandidates(model.id, form)
       const merging: MergeCandidate[] = []
       for (const candidate of candidates) {
         if (await askMerge(candidate)) merging.push(candidate)
       }
 
-      const { createdOrganizers, mergedCount } = await updateModel(model.id, form)
+      const { createdOrganizers } = await updateModel(model.id, form)
       for (const candidate of merging) {
         await mergeModelInto(model.id, candidate.id)
-      }
-      if (mergedCount > 0) {
-        alert(
-          `同じ名前・同じ所属のモデルが${mergedCount}件あったため、このモデルに統合して削除しました`,
-        )
       }
       if (createdOrganizers.length > 0) {
         alert(
@@ -394,7 +389,7 @@ function ModelEditForm({ model }: { model: ModelDetail }) {
 }
 
 /**
- * 別名義と同名のモデルを統合するかの確認。
+ * 同じ人かもしれないモデルを統合するかの確認。
  * OK で、そのモデルの撮影実績などを編集中のモデルに移し、モデルマスタから削除する。
  */
 function MergeDialog({
@@ -440,7 +435,7 @@ function MergeDialog({
           </div>
         </dl>
         <p className="text-muted mt-3 text-xs">
-          OK を押すと、このモデルをモデルマスタから削除し、撮影実績や撮影希望、所属は編集中のモデルに移します。キャンセルすると統合せずに別名義だけ保存します。
+          OK を押すと、このモデルをモデルマスタから削除し、撮影実績や撮影希望、所属は編集中のモデルに移します。キャンセルすると統合せず、同名の別モデルのまま保存します。
         </p>
 
         <div className="mt-4 flex justify-end gap-2">

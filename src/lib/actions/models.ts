@@ -34,8 +34,6 @@ export interface AliasInput {
 export interface UpdateModelResult {
   /** 所属から撮影会マスタに新しく登録した撮影会名 */
   createdOrganizers: string[]
-  /** 同名・同所属だったため統合して削除した別レコードの数 */
-  mergedCount: number
 }
 
 function normalize(name: string): string {
@@ -69,8 +67,8 @@ export function splitAffiliations(
   return { main, subs: all.filter((a) => a !== main) }
 }
 
-/** モデルの所属すべて（メイン + それ以外）。所属が無ければ空文字を1つ返す（一意制約と同じ扱い） */
-export function affiliationKeys(
+/** モデルの所属すべて（メイン + それ以外）。所属が無ければ空文字を1つ返す */
+function affiliationKeys(
   main: string | null | undefined,
   subs: string[] | undefined,
 ): string[] {
@@ -96,22 +94,6 @@ export async function updateModel(modelId: string, input: ModelInput): Promise<U
 
   const { main, subs } = splitAffiliations(input.affiliations, input.mainAffiliation)
 
-  // 同じ名前で所属が重なるモデルがあれば、予約などの入力でどちらか決められない。
-  // 所属ありで重なる別レコードは、この保存の後で編集中のモデルに統合する（別レコードは削除）。
-  // 所属なしどうしの重複は統合の根拠が無いのでエラーにする（サーバの一意制約でも止まる）
-  const ownKeys = affiliationKeys(main, subs)
-  const models = await db.models.toArray()
-  const duplicates = models.filter(
-    (m) =>
-      m.id !== modelId &&
-      !m.deleted_at &&
-      normalize(m.name) === normalize(name) &&
-      affiliationKeys(m.affiliation, m.sub_affiliations).some((k) => ownKeys.includes(k)),
-  )
-  if (duplicates.some((m) => affiliationKeys(m.affiliation, m.sub_affiliations).includes('') && ownKeys.includes(''))) {
-    throw new Error(`「${name}」（所属：なし）は既に登録されています`)
-  }
-
   // 改名するときは、登録時の名義をまだ持たない紐づけに今の名前を残す（過去の撮影の表示を変えない）
   if (model.name !== name) await keepRegisteredName(modelId, model.name)
 
@@ -130,16 +112,12 @@ export async function updateModel(modelId: string, input: ModelInput): Promise<U
   })
 
   await saveAliases(model.user_id, modelId, cleanAliases(input.aliases))
-  // 統合は編集内容の保存後に行う（統合先の所属は保存した内容に足される）
-  for (const duplicate of duplicates) {
-    await mergeModelInto(modelId, duplicate.id)
-  }
   const saved = await db.models.get(modelId)
   const createdOrganizers = await registerOrganizers(model.user_id, [
     saved?.affiliation ?? main,
     ...(saved?.sub_affiliations ?? subs),
   ])
-  return { createdOrganizers, mergedCount: duplicates.length }
+  return { createdOrganizers }
 }
 
 /** 登録時の名義（model_name）が空の紐づけに、改名前の名前を入れる */
@@ -210,7 +188,7 @@ async function saveAliases(
   }
 }
 
-/** 別名義と同じ名前の、統合できそうなモデル */
+/** 統合できそうなモデル */
 export interface MergeCandidate {
   id: string
   name: string
@@ -219,19 +197,36 @@ export interface MergeCandidate {
 }
 
 /**
- * 別名義と同じ名前のモデルを探す。保存済みの別名義も対象にする
- * （統合を断ったときは、次の保存でもう一度聞く）。
+ * 保存の前に、編集中のモデルと同じ人かもしれないモデルを探す。同名の別人もいるので、統合するかは必ず聞く。
+ * - 別名義と同じ名前のモデル。保存済みの別名義も対象にする（統合を断ったときは、次の保存でもう一度聞く）
+ * - この編集で、同じ名前かつ所属が重なるようになるモデル（改名した、または所属を足した）。
+ *   編集の前から重なっているモデルは、別人として登録したものなので聞かない
  */
 export async function findMergeCandidates(
   modelId: string,
-  aliases: AliasInput[],
+  input: ModelInput,
 ): Promise<MergeCandidate[]> {
-  const added = new Set(cleanAliases(aliases).map((a) => normalize(a.name)))
-  if (added.size === 0) return []
+  const aliases = new Set(cleanAliases(input.aliases).map((a) => normalize(a.name)))
+  const name = normalize(input.name)
+  const { main, subs } = splitAffiliations(input.affiliations, input.mainAffiliation)
+  const nextKeys = affiliationKeys(main, subs)
 
   const models = await db.models.toArray()
+  const current = models.find((m) => m.id === modelId)
+  const collides = (m: (typeof models)[number], ownName: string, ownKeys: string[]) =>
+    normalize(m.name) === ownName &&
+    affiliationKeys(m.affiliation, m.sub_affiliations).some((k) => ownKeys.includes(k))
+  const newlyCollides = (m: (typeof models)[number]) =>
+    collides(m, name, nextKeys) &&
+    !(
+      current &&
+      collides(m, normalize(current.name), affiliationKeys(current.affiliation, current.sub_affiliations))
+    )
+
   return models
-    .filter((m) => m.id !== modelId && !m.deleted_at && added.has(normalize(m.name)))
+    .filter(
+      (m) => m.id !== modelId && !m.deleted_at && (aliases.has(normalize(m.name)) || newlyCollides(m)),
+    )
     .map((m) => ({
       id: m.id,
       name: m.name,
@@ -295,19 +290,10 @@ export async function mergeModelInto(targetId: string, sourceId: string): Promis
     }
   }
 
-  // source の所属を target の「それ以外の所属」に足す。target の所属と同じものは足さない。
-  // 足すと同じ名前・同じ所属のモデルが2人になるもの（予約などの入力で決められない）も足さない
+  // source の所属を target の「それ以外の所属」に足す。target の所属と同じものは足さない
   const targetKeys = new Set(affiliationKeys(target.affiliation, target.sub_affiliations))
-  const others = (await db.models.toArray()).filter(
-    (m) =>
-      m.id !== targetId &&
-      m.id !== sourceId &&
-      !m.deleted_at &&
-      normalize(m.name) === normalize(target.name),
-  )
-  const taken = new Set(others.flatMap((m) => affiliationKeys(m.affiliation, m.sub_affiliations)))
   const addedAffiliations = cleanList([source.affiliation ?? '', ...(source.sub_affiliations ?? [])])
-    .filter((a) => !targetKeys.has(normalize(a)) && !taken.has(normalize(a)))
+    .filter((a) => !targetKeys.has(normalize(a)))
   if (addedAffiliations.length > 0) {
     await updateRow('models', targetId, {
       sub_affiliations: [...(target.sub_affiliations ?? []), ...addedAffiliations],

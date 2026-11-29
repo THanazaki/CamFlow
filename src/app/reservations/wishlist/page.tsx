@@ -3,6 +3,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useId, useState } from "react";
 
+import { useModelChoiceDialog } from "@/components/forms/ModelChoiceDialog";
 import { Field, inputClass } from "@/components/forms/ShootDetailsFields";
 import { ShootOptionTextFields } from "@/components/forms/ShootOptionsFields";
 import {
@@ -12,6 +13,7 @@ import {
   type WishlistInput,
 } from "@/lib/actions/wishlist";
 import { getActiveUserId } from "@/lib/auth/session";
+import { findWishModelPrompt } from "@/lib/queries/model-candidates";
 import { loadSuggestions } from "@/lib/queries/reservations";
 import { loadWishlist, type WishlistRow } from "@/lib/queries/wishlist";
 
@@ -39,6 +41,7 @@ export default function WishlistPage() {
   const [saved, setSaved] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { askModelChoice, modelChoiceDialog } = useModelChoiceDialog();
 
   const modelListId = useId();
   const eventListId = useId();
@@ -60,11 +63,21 @@ export default function WishlistPage() {
         );
         return;
       }
+      // 編集中の撮影希望の今のモデル。モデル名を変えていなければ選択画面を出さない
+      const currentModelId = rows?.find((r) => r.id === editingId)?.modelId;
+      const prompt = await findWishModelPrompt(form.modelName, currentModelId);
+      let modelChoice: string | undefined;
+      if (prompt) {
+        const choice = await askModelChoice(prompt);
+        // キャンセルしたら、登録せず入力に戻る
+        if (choice === null) return;
+        modelChoice = choice;
+      }
       if (editingId) {
-        await updateWishlistModel(userId, editingId, form);
+        await updateWishlistModel(userId, editingId, form, modelChoice);
         setEditingId(null);
       } else {
-        await createWishlistModel(userId, form);
+        await createWishlistModel(userId, form, modelChoice);
       }
       setForm(EMPTY);
       setSaved(true);
@@ -217,6 +230,8 @@ export default function WishlistPage() {
           </ul>
         )}
       </section>
+
+      {modelChoiceDialog}
     </div>
   );
 }

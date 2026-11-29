@@ -12,7 +12,7 @@ import {
   type ModelInput,
 } from '../models'
 import { createReservation } from '../reservations'
-import { findAffiliationConflict, resolveModel } from '../shoots'
+import { resolveModel } from '../shoots'
 
 const USER = '11111111-1111-4111-8111-111111111111'
 
@@ -184,27 +184,33 @@ describe('モデルの編集', () => {
     expect((await db.models.get(id))?.affiliation).toBeUndefined()
   })
 
-  it('同じ名前で所属が重なるモデルは統合して削除する。メイン以外の所属どうしも見る', async () => {
-    await addModel('葵', { affiliation: 'フリー', sub_affiliations: ['秋の撮影会'] })
+  it('同じ名前で所属が重なるモデルがあっても、保存だけでは統合も削除もしない', async () => {
+    const other = await addModel('葵', { affiliation: 'フリー' })
     const id = await addModel('別のモデル')
 
-    await expect(
-      updateModel(id, input({ name: 'aoi', affiliations: ['フリー'] })),
-    ).resolves.toBeDefined()
-    const result = await updateModel(id, input({ name: '葵', affiliations: ['春', '秋の撮影会'] }))
-    expect(result.mergedCount).toBe(1)
-    const merged = await db.models.get(id)
-    expect(merged?.affiliation).toBe('春')
-    expect(merged?.sub_affiliations).toEqual(['秋の撮影会', 'フリー'])
-    const others = (await db.models.toArray()).filter((m) => m.id !== id && !m.deleted_at)
-    expect(others.map((m) => m.name)).not.toContain('葵')
+    await updateModel(id, input({ name: '葵', affiliations: ['フリー'] }))
+
+    expect((await db.models.get(other))?.deleted_at).toBeFalsy()
+    expect((await db.models.get(id))?.name).toBe('葵')
   })
 
-  it('所属なしどうしの同名はエラー', async () => {
-    await addModel('葵')
-    const id = await addModel('別のモデル')
+  it('改名や所属の追加で同名・同所属になるモデルは、統合の候補にする', async () => {
+    const other = await addModel('葵', { affiliation: '春', sub_affiliations: [] })
+    const renamed = await addModel('別のモデル', { affiliation: '春', sub_affiliations: [] })
+    const added = await addModel('葵', { affiliation: '夏', sub_affiliations: [] })
 
-    await expect(updateModel(id, input({ name: '葵' }))).rejects.toThrow('所属：なし')
+    const ids = async (id: string, affiliations: string[]) =>
+      (await findMergeCandidates(id, input({ name: '葵', affiliations }))).map((c) => c.id)
+    expect(await ids(renamed, ['春'])).toEqual([other])
+    expect(await ids(renamed, ['秋'])).toEqual([])
+    expect(await ids(added, ['夏', '春'])).toEqual([other])
+  })
+
+  it('編集の前から同名・同所属のモデル（別人）は、統合の候補にしない', async () => {
+    await addModel('葵', { affiliation: 'フリー', sub_affiliations: [] })
+    const id = await addModel('葵', { affiliation: 'フリー', sub_affiliations: [] })
+
+    expect(await findMergeCandidates(id, input({ name: '葵', affiliations: ['フリー'] }))).toEqual([])
   })
 
   it('自分の名前の大文字小文字だけを変えられる', async () => {
@@ -355,20 +361,14 @@ describe('所属の照合', () => {
     expect((await resolveModel(USER, '葵', '春の撮影会')).created).toBe(true)
   })
 
-  it('所属が合わない同名モデルは確認の対象になり、addAffiliation なら所属に加える', async () => {
+  it('所属が合わない同名モデルを選ぶと、撮影会名を所属に加える', async () => {
     const id = await addModel('葵', { affiliation: 'フリー' })
 
-    expect(await findAffiliationConflict('葵', '秋の撮影会')).toMatchObject({ name: '葵' })
-    expect(await findAffiliationConflict('葵', 'フリー')).toBeNull()
-    expect(await findAffiliationConflict('葵', '')).toBeNull()
-    expect(await findAffiliationConflict('桜', '秋の撮影会')).toBeNull()
-
-    expect(await resolveModel(USER, '葵', '秋の撮影会', { addAffiliation: true })).toEqual({
+    expect(await resolveModel(USER, '葵', '秋の撮影会', { choice: id })).toEqual({
       id,
       created: false,
     })
     expect((await db.models.get(id))?.sub_affiliations).toEqual(['秋の撮影会'])
-    expect(await findAffiliationConflict('葵', '秋の撮影会')).toBeNull()
   })
 
   it('新しく作るモデルの sub_affiliations は空の配列', async () => {
@@ -474,13 +474,13 @@ describe('別名義と同名のモデルの統合', () => {
     const other = await addModel('旧名', { affiliation: '春の撮影会', sub_affiliations: ['秋の撮影会'] })
     await addModel('別人')
 
-    expect(await findMergeCandidates(id, [{ name: ' 旧名 ', kana: '' }])).toEqual([
+    expect(await findMergeCandidates(id, input({ name: '栞奈', aliases: [{ name: ' 旧名 ', kana: '' }] }))).toEqual([
       { id: other, name: '旧名', affiliations: ['春の撮影会', '秋の撮影会'] },
     ])
 
     // 保存済みの別名義も対象（統合を断った後も、次の保存でもう一度聞く）
     await updateModel(id, input({ aliases: [{ name: '旧名', kana: '' }] }))
-    expect(await findMergeCandidates(id, [{ name: '旧名', kana: '' }])).toEqual([
+    expect(await findMergeCandidates(id, input({ name: '栞奈', aliases: [{ name: '旧名', kana: '' }] }))).toEqual([
       { id: other, name: '旧名', affiliations: ['春の撮影会', '秋の撮影会'] },
     ])
   })
@@ -526,13 +526,13 @@ describe('統合したモデルの所属', () => {
     ])
   })
 
-  it('足すと同名・同所属のモデルが他にもいることになる所属は足さない', async () => {
+  it('同名の別のモデルと重なる所属も足す', async () => {
     const target = await addModel('栞奈', { affiliation: '春の撮影会', sub_affiliations: [] })
     await addModel('栞奈', { affiliation: '夏の撮影会', sub_affiliations: [] })
     const source = await addModel('旧名', { affiliation: '夏の撮影会', sub_affiliations: ['冬の撮影会'] })
 
     await mergeModelInto(target, source)
 
-    expect((await db.models.get(target))?.sub_affiliations).toEqual(['冬の撮影会'])
+    expect((await db.models.get(target))?.sub_affiliations).toEqual(['夏の撮影会', '冬の撮影会'])
   })
 })

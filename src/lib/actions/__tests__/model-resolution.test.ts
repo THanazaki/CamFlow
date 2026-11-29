@@ -9,7 +9,6 @@ import { updateModel } from '../models'
 import { createReservation, type ReservationInput } from '../reservations'
 import {
   confirmShoot,
-  findFreeModelCandidates,
   resolveModel,
   updateConfirmedShoot,
   type ShootConfirmInput,
@@ -293,7 +292,7 @@ describe('撮影の編集', () => {
 })
 
 describe('モデルマスタの編集の重複チェック', () => {
-  it('所属が違えば同じ名前にできる。名前と所属の両方が同じなら統合して削除する', async () => {
+  it('名前と所属の両方が同じになっても、保存だけでは統合しない', async () => {
     await createRow('models', { user_id: USER, name: '葵', affiliation: '秋', sns_links: {} })
     const id = await createRow('models', { user_id: USER, name: '栞奈', affiliation: '春', sns_links: {} })
     const base = {
@@ -304,9 +303,8 @@ describe('モデルマスタの編集の重複チェック', () => {
     await updateModel(id, { ...base, name: '葵', affiliations: ['春'] })
     expect((await db.models.get(id))?.name).toBe('葵')
 
-    const result = await updateModel(id, { ...base, name: '葵', affiliations: ['秋'] })
-    expect(result.mergedCount).toBe(1)
-    expect((await db.models.toArray()).filter((m) => !m.deleted_at)).toHaveLength(1)
+    await updateModel(id, { ...base, name: '葵', affiliations: ['秋'] })
+    expect((await db.models.toArray()).filter((m) => !m.deleted_at)).toHaveLength(2)
   })
 })
 
@@ -334,28 +332,19 @@ describe('登録後の確認', () => {
 })
 
 describe('撮影会名が空（フリー）のモデルの確認', () => {
-  it('同名のフリーのモデルを候補に出す。撮影会名があるときと、同名がいないときは出さない', async () => {
-    const { id } = await resolveModel(USER, '葵', '')
-    const found = await findFreeModelCandidates('葵', '')
-    expect(found.map((m) => m.id)).toEqual([id])
-    expect(await findFreeModelCandidates('葵', 'ABC撮影会')).toEqual([])
-    expect(await findFreeModelCandidates('茜', '')).toEqual([])
-  })
-
-  it("freeModel に id を渡すとそのモデル、'new' なら同名の別モデルを作る", async () => {
+  it("choice に id を渡すとそのモデル、'new' なら同名の別モデルを作る", async () => {
     const first = await resolveModel(USER, '葵', '')
-    const same = await resolveModel(USER, '葵', '', { freeModel: first.id })
+    const same = await resolveModel(USER, '葵', '', { choice: first.id })
     expect(same).toEqual({ id: first.id, created: false })
 
-    const other = await resolveModel(USER, '葵', '', { freeModel: 'new' })
+    const other = await resolveModel(USER, '葵', '', { choice: 'new' })
     expect(other.created).toBe(true)
     expect(other.id).not.toBe(first.id)
-    expect((await findFreeModelCandidates('葵', '')).length).toBe(2)
   })
 
   it('今の撮影が紐づくモデルを優先する', async () => {
     const first = await resolveModel(USER, '葵', '')
-    const second = await resolveModel(USER, '葵', '', { freeModel: 'new' })
+    const second = await resolveModel(USER, '葵', '', { choice: 'new' })
     const kept = await resolveModel(USER, '葵', '', { preferIds: [second.id] })
     expect(kept.id).toBe(second.id)
     expect(first.id).not.toBe(second.id)

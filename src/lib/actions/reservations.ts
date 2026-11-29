@@ -10,9 +10,12 @@ import { createRow, deleteRow, softDeleteRow, updateRow } from '@/lib/sync/mutat
 import { registeredModelName } from './model-link'
 
 import {
-  freeModelKey,
+  modelChoiceKey,
   reconcileModelLinks,
   resolveModel,
+  resolveShootEvent,
+  resolveShootModel,
+  type ModelChoices,
   resolveOrganizer,
   toFeePaymentColumns,
   toShootOptionColumns,
@@ -55,12 +58,8 @@ export interface ReservationInput extends ShootOptionsInput, ShootPaymentInput {
   bookingMethod: BookingMethod
   /** 申込先。bookingMethod によって URL / メールアドレス / DM アカウント */
   bookingContact: string
-  /** 同名で所属が違うモデルがいるとき、新規作成せず撮影会名をそのモデルの所属に加える */
-  addAffiliation?: boolean
-  /** 同名のフリーのモデルがいるときの選択（`ShootDetailsInput.freeModel` と同じ） */
-  freeModel?: string
-  /** 2人目以降のモデルの選択（`ShootDetailsInput.extraFreeModels` と同じ） */
-  extraFreeModels?: Record<string, string>
+  /** 同名のモデルがいるときの選択（`ShootDetailsInput.modelChoices` と同じ） */
+  modelChoices?: ModelChoices
 }
 
 export interface ReservationResult {
@@ -79,24 +78,18 @@ function normalize(name: string): string {
 }
 
 /**
- * 1人目のモデルに、2人目以降のモデル（確認なしで名前と撮影会名から照合し、無ければ作る）を足した id の一覧。
+ * 1人目のモデルに、2人目以降のモデル（resolve で照合し、無ければ作る）を足した id の一覧。
  * 1人目が無い（モデルを指定しない区分）なら空
  */
 async function resolveExtraModels(
-  userId: string,
   firstId: string | undefined,
   modelNames: string[],
-  eventName: string,
-  preferIds: string[],
-  extraFreeModels: Record<string, string> = {},
+  resolve: (name: string) => Promise<{ id: string }>,
 ): Promise<string[]> {
   if (!firstId) return []
   const ids = [firstId]
   for (const name of modelNames.slice(1)) {
-    const extra = await resolveModel(userId, name, eventName, {
-      preferIds,
-      freeModel: extraFreeModels[freeModelKey(name)],
-    })
+    const extra = await resolve(name)
     if (!ids.includes(extra.id)) ids.push(extra.id)
   }
   return ids
@@ -123,13 +116,10 @@ export async function createReservation(
   // モデルはマスタに実体が要る（slot_models.model_id は NOT NULL で
   // テキストのフォールバックが無い）。モデル名と撮影会名の組み合わせが無ければ作る
   const eventName = input.eventName.trim()
-  const model = hasModel
-    ? await resolveModel(userId, modelName, eventName, {
-        addAffiliation: input.addAffiliation,
-        freeModel: input.freeModel,
-      })
-    : null
-  const modelIds = await resolveExtraModels(userId, model?.id, modelNames, eventName, [], input.extraFreeModels)
+  const resolve = (name: string) =>
+    resolveModel(userId, name, eventName, { choice: input.modelChoices?.[modelChoiceKey(name)] })
+  const model = hasModel ? await resolve(modelName) : null
+  const modelIds = await resolveExtraModels(model?.id, modelNames, resolve)
 
   // 場所は venue_name のフォールバックがあるので、マスタに無ければ作らない。
   // 予約段階で場所マスタが増え続けるのを避ける
@@ -213,23 +203,19 @@ export async function updateReservation(
   const currentIds = (await db.slot_models.where('slot_id').equals(slot.id).toArray()).map(
     (l) => l.model_id,
   )
-  const model = hasModel
-    ? await resolveModel(userId, modelName, eventName, {
-        addAffiliation: input.addAffiliation,
-        freeModel: input.freeModel,
-        preferIds: currentIds,
-      })
-    : null
-  const modelIds = await resolveExtraModels(userId, model?.id, modelNames, eventName, currentIds, input.extraFreeModels)
+  const event = await resolveShootEvent(userId, eventName, session)
+  const resolve = (name: string) =>
+    resolveShootModel(userId, name, event, currentIds, input.modelChoices?.[modelChoiceKey(name)])
+  const model = hasModel ? await resolve(modelName) : null
+  const modelIds = await resolveExtraModels(model?.id, modelNames, resolve)
 
   const venue = (await db.venues.toArray()).find(
     (v) => !v.deleted_at && normalize(v.name) === normalize(venueName),
   )
-  const organizerId = await resolveOrganizer(userId, eventName)
 
   await updateRow('sessions', sessionId, {
     title: eventName || concept || fallbackShootTitle(input.shootCategory, modelName),
-    organizer_id: organizerId,
+    organizer_id: event.organizerId,
     session_date: input.shootDate,
     shoot_category: input.shootCategory,
     booking_opens_at: new Date(input.bookingOpensAt).toISOString(),

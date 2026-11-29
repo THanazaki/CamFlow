@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useId, useState } from 'react'
 
+import { useModelChoiceDialog } from '@/components/forms/ModelChoiceDialog'
 import {
   EMPTY_SHOOT_DETAILS,
   inputClass,
@@ -18,16 +19,14 @@ import {
   ShootPaymentFields,
 } from '@/components/forms/ShootOptionsFields'
 import {
-  affiliationConfirmMessage,
   confirmShoot,
-  findAffiliationConflict,
   type ShootConfirmInput,
   type ShootDetailsInput,
   type ShootOptionsInput,
   type ShootPaymentInput,
 } from '@/lib/actions/shoots'
 import { getActiveUserId } from '@/lib/auth/session'
-import { chooseExtraFreeModels, chooseFreeModel } from '@/lib/free-model-choice'
+import { currentShootOfSession, findModelPrompts } from '@/lib/queries/model-candidates'
 import { nextPathAfterSave } from '@/lib/new-model-prompt'
 import { categoryHasModel } from '@/lib/shoot-category'
 import { loadConfirmableReservations } from '@/lib/queries/shoots'
@@ -52,6 +51,7 @@ export default function ShootConfirmPage() {
 
 function ShootConfirm() {
   const router = useRouter()
+  const { askModelChoices, modelChoiceDialog } = useModelChoiceDialog()
   // 予約スケジュールの「予約成功」から来たときは、その予約を選んだ状態で開く
   const presetSessionId = useSearchParams().get('session') ?? ''
   const [presetApplied, setPresetApplied] = useState(false)
@@ -124,26 +124,14 @@ function ShootConfirm() {
         )
         return
       }
-      let addAffiliation = false
-      const conflict = categoryHasModel(form.shootCategory)
-        ? await findAffiliationConflict(form.modelName, form.eventName, form.fromSessionId)
-        : null
-      if (conflict) {
-        // キャンセルなら登録は続け、同名の別モデルとして登録する
-        addAffiliation = confirm(affiliationConfirmMessage(conflict))
-      }
-      const freeModel = categoryHasModel(form.shootCategory)
-        ? await chooseFreeModel(form.modelName, form.eventName, form.fromSessionId)
-        : undefined
-      const extraFreeModels = categoryHasModel(form.shootCategory)
-        ? await chooseExtraFreeModels(
-            form.modelName,
-            form.extraModelNames,
-            form.eventName,
-            form.fromSessionId,
+      const modelChoices = categoryHasModel(form.shootCategory)
+        ? await askModelChoices(
+            await findModelPrompts(form, await currentShootOfSession(form.fromSessionId)),
           )
-        : undefined
-      const { newModelId } = await confirmShoot(userId, { ...form, addAffiliation, freeModel, extraFreeModels })
+        : {}
+      // 同名モデルの選択画面でキャンセルしたら、登録せず入力に戻る
+      if (!modelChoices) return
+      const { newModelId } = await confirmShoot(userId, { ...form, modelChoices })
       setForm(EMPTY)
       router.push(nextPathAfterSave(newModelId, '/'))
     } catch (err) {
@@ -226,6 +214,8 @@ function ShootConfirm() {
           </span>
         </div>
       </form>
+
+      {modelChoiceDialog}
     </div>
   )
 }
