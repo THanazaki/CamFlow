@@ -277,14 +277,12 @@ export function ReservationForm({
 
         <Field
           label="予約開始日時"
-          required
-          hint="予約受付が始まる日時。撮影日とは別です。この時刻までの残り時間が予約スケジュールに出ます"
+          hint="予約受付が始まる日時。撮影日とは別です。分かれば入力すると、この時刻までの残り時間が予約スケジュールに出ます"
         >
           {(p) => (
             <input
               {...p}
               type="datetime-local"
-              required
               value={form.bookingOpensAt}
               onChange={(e) => set('bookingOpensAt', e.target.value)}
               className={inputClass}

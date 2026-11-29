@@ -72,6 +72,18 @@ describe('予約の編集', () => {
     expect((await db.sessions.get(sessionId))?.booking_closes_at).toBeNull()
   })
 
+  it('予約開始日時は任意で、未入力は NULL で保存し、後から入力も消すこともできる', async () => {
+    const { sessionId } = await createReservation(USER, reservation({ bookingOpensAt: '' }))
+    expect((await db.sessions.get(sessionId))?.booking_opens_at).toBeNull()
+    expect((await loadReservationInput(sessionId))?.bookingOpensAt).toBe('')
+
+    await updateReservation(sessionId, reservation({ bookingOpensAt: '2026-11-20T20:00' }))
+    expect((await loadReservationInput(sessionId))?.bookingOpensAt).toBe('2026-11-20T20:00')
+
+    await updateReservation(sessionId, reservation({ bookingOpensAt: '' }))
+    expect((await db.sessions.get(sessionId))?.booking_opens_at).toBeNull()
+  })
+
   it('登録した内容を読み込める', async () => {
     const { sessionId } = await createReservation(
       USER,
@@ -185,6 +197,35 @@ describe('予約の成否', () => {
 })
 
 describe('予約成否分析', () => {
+  it('予約開始日時が未入力の予約も回数に数え、日時には出さない', async () => {
+    const older = await createReservation(
+      USER,
+      reservation({ bookingOpensAt: '', shootDate: '2026-12-01' }),
+    )
+    await setReservationResult(older.sessionId, 'failure', '満席')
+    const newer = await createReservation(
+      USER,
+      reservation({ bookingOpensAt: '', shootDate: '2026-12-08' }),
+    )
+    await setReservationResult(newer.sessionId, 'failure', '通信エラー')
+
+    expect((await loadReservationOutcomes())[0]).toMatchObject({
+      failureCount: 2,
+      lastFailureAt: null,
+      lastFailureReason: '通信エラー',
+    })
+
+    // 予約開始日時がある失敗があれば、日時と理由はそちらを出す
+    const dated = await createReservation(USER, reservation({ bookingOpensAt: '2026-10-01T10:00' }))
+    await setReservationResult(dated.sessionId, 'failure', '抽選落ち')
+
+    expect((await loadReservationOutcomes())[0]).toMatchObject({
+      failureCount: 3,
+      lastFailureAt: new Date('2026-10-01T10:00').toISOString(),
+      lastFailureReason: '抽選落ち',
+    })
+  })
+
   it('モデルごとに成功・失敗の回数と最近の日時を数える。未確定の予約は数えない', async () => {
     const win = await createReservation(USER, reservation({ bookingOpensAt: '2026-10-01T10:00' }))
     await updateRow('sessions', win.sessionId, { status: 'confirmed' })

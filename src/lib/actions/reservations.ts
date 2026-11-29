@@ -49,7 +49,7 @@ export interface ReservationInput extends ShootOptionsInput, ShootPaymentInput {
   venueName: string
   /** 撮影日（YYYY-MM-DD） */
   shootDate: string
-  /** 予約受付の開始日時（datetime-local の値） */
+  /** 予約受付の開始日時（datetime-local の値）。任意で、未入力は空 */
   bookingOpensAt: string
   /** 予約受付の終了日時（datetime-local の値）。任意 */
   bookingClosesAt?: string
@@ -122,7 +122,7 @@ export async function createReservation(
     shoot_category: input.shootCategory,
     // 予約段階。可否が決まったら confirmed / cancelled になる
     status: 'planned',
-    booking_opens_at: new Date(input.bookingOpensAt).toISOString(),
+    booking_opens_at: input.bookingOpensAt ? new Date(input.bookingOpensAt).toISOString() : null,
     booking_closes_at: input.bookingClosesAt ? new Date(input.bookingClosesAt).toISOString() : null,
     booking_method: input.bookingMethod,
     booking_contact: input.bookingContact.trim() || null,
@@ -202,7 +202,7 @@ export async function updateReservation(
     organizer_id: event.organizerId,
     session_date: input.shootDate,
     shoot_category: input.shootCategory,
-    booking_opens_at: new Date(input.bookingOpensAt).toISOString(),
+    booking_opens_at: input.bookingOpensAt ? new Date(input.bookingOpensAt).toISOString() : null,
     booking_closes_at: input.bookingClosesAt ? new Date(input.bookingClosesAt).toISOString() : null,
     booking_method: input.bookingMethod,
     booking_contact: input.bookingContact.trim() || null,

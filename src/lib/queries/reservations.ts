@@ -209,10 +209,11 @@ export interface ReservationOutcomeRow {
 /**
  * 予約情報に入れたモデルごとの、予約成功・予約失敗の回数と最近の日時。モデル単位の集計なので名前は今の名前。
  *
- * 予約情報入力を通した撮影（`booking_opens_at` がある）だけを数える。
+ * 予約情報入力を通した撮影（`booking_method` か `booking_opens_at` がある）だけを数える。
  * - 予約失敗: 予約中のまま枠が中止の予約（予約スケジュールの「予約失敗」）
  * - 予約成功: 確定・撮影済み、または確定後に中止した撮影（予約成功を押しただけで未確定のものは数えない）
- * 成否を決めた日時は持っていないため、「日時」は予約開始日時で出す。
+ * 成否を決めた日時は持っていないため、「日時」は予約開始日時で出す。未入力の予約は回数だけ数える。
+ * 失敗の理由は予約開始日時が最も新しい失敗のもの。どれも未入力なら、撮影日が最も新しい失敗のもの。
  * 撮影日を過ぎて予約スケジュールから消えた予約失敗も数える。
  */
 export async function loadReservationOutcomes(): Promise<ReservationOutcomeRow[]> {
@@ -224,9 +225,12 @@ export async function loadReservationOutcomes(): Promise<ReservationOutcomeRow[]
   ])
   const modelMap = new Map(models.map((m) => [m.id, m]))
   const rows = new Map<string, ReservationOutcomeRow>()
+  // モデルごとの、理由を出す失敗の新しさ（予約開始日時、撮影日の順に比べる）
+  const reasonKeys = new Map<string, string>()
 
   for (const session of sessions) {
-    if (session.deleted_at || !session.booking_opens_at) continue
+    // 予約開始日時は任意なので、予約情報入力で必ず入る申込方法でも判定する
+    if (session.deleted_at || !(session.booking_method || session.booking_opens_at)) continue
     const slot = slots
       .filter((sl) => !sl.deleted_at && sl.session_id === session.id)
       .sort((a, b) => a.slot_no - b.slot_no)[0]
@@ -255,11 +259,15 @@ export async function loadReservationOutcomes(): Promise<ReservationOutcomeRow[]
       const at = session.booking_opens_at
       if (result === 'success') {
         row.successCount++
-        if (!row.lastSuccessAt || at > row.lastSuccessAt) row.lastSuccessAt = at
+        if (at && (!row.lastSuccessAt || at > row.lastSuccessAt)) row.lastSuccessAt = at
       } else {
         row.failureCount++
-        if (!row.lastFailureAt || at > row.lastFailureAt) {
-          row.lastFailureAt = at
+        if (at && (!row.lastFailureAt || at > row.lastFailureAt)) row.lastFailureAt = at
+        // 区切りの空白は数字より前に並ぶので、予約開始日時が未入力の失敗は後回しになる
+        const key = `${at ?? ''} ${session.session_date}`
+        const latestKey = reasonKeys.get(model.id)
+        if (latestKey === undefined || key > latestKey) {
+          reasonKeys.set(model.id, key)
           row.lastFailureReason = session.booking_failure_reason?.trim() || null
         }
       }

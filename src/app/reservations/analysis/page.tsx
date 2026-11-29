@@ -15,7 +15,7 @@ export default function ReservationAnalysisPage() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">予約成否分析</h1>
         <p className="text-muted mt-1 text-sm">
-          予約スケジュールで「予約成功」「予約失敗」を押した予約を、モデルごとに数えます。日時は予約開始日時です。最近の失敗理由は、最近の失敗にあたる予約で入力した理由です。
+          予約スケジュールで「予約成功」「予約失敗」を押した予約を、モデルごとに数えます。日時は予約開始日時で、未入力の予約は回数だけ数えます。最近の失敗理由は、最近の失敗にあたる予約で入力した理由です。
           予約成功は、確定撮影情報入力で確定したものから数えます。
         </p>
       </header>
