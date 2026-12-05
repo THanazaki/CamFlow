@@ -102,6 +102,7 @@ export function EntityStats({ kind }: { kind: StatsKind }) {
                   name: o.name,
                   firstDate: o.firstDate,
                   count: o.useCount,
+                  extras: [{ label: "撮影モデル数", value: o.modelCount }],
                 }))}
               />
             )

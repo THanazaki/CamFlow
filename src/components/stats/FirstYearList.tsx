@@ -10,6 +10,8 @@ export interface FirstYearItem {
   firstDate: string | null;
   /** 右側に出す件数 */
   count: number;
+  /** 件数の左に並べる追加の項目 */
+  extras?: { label: string; value: number }[];
 }
 
 /** 初日が無い（撮影予定しか無い）もののグループ名 */
@@ -114,6 +116,14 @@ export function FirstYearList({
                     {dateLabel} {m.firstDate ?? "—"}
                   </span>
                 </span>
+                {m.extras?.map((x) => (
+                  <span key={x.label} className="shrink-0 text-right">
+                    <span className="text-muted block text-xs">{x.label}</span>
+                    <span className="block font-semibold tabular-nums">
+                      {x.value}
+                    </span>
+                  </span>
+                ))}
                 <span className="shrink-0 text-right">
                   <span className="text-muted block text-xs">{countLabel}</span>
                   <span className="block font-semibold tabular-nums">
