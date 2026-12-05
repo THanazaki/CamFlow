@@ -4,7 +4,7 @@ import { createShootHistory, type ShootHistoryInput } from '@/lib/actions/archiv
 import { confirmShoot, type ShootConfirmInput } from '@/lib/actions/shoots'
 import { db } from '@/lib/db'
 import type { ShootRecord } from '@/lib/queries/archives'
-import { chartMonths, feeMonth, loadDashboardCharts, loadHistoryStats } from '@/lib/queries/stats'
+import { chartMonths, feeMonth, loadDashboardCharts, loadHistoryStats, loadOverviewStats } from '@/lib/queries/stats'
 import { createRow, softDeleteRow } from '@/lib/sync/mutations'
 
 const USER = '11111111-1111-4111-8111-111111111111'
@@ -275,5 +275,20 @@ describe('撮影料グラフの月', () => {
   it('事前で支払日が無い・支払済みで登録日時が無いときは撮影日の月', () => {
     expect(feeMonth(rec({ paymentTiming: 'in_advance' }))).toBe('2026-03')
     expect(feeMonth(rec({ paymentTiming: 'paid' }))).toBe('2026-03')
+  })
+})
+
+describe('全体情報', () => {
+  it('通算のモデル数・個撮モデル数と月別の撮影回数を数える', async () => {
+    await createShootHistory(USER, history({ shootDate: '2026-01-10', modelName: '葵' }))
+    await createShootHistory(USER, history({ shootDate: '2026-01-20', modelName: '葵' }))
+    await createShootHistory(USER, history({ shootDate: '2026-03-01', modelName: '凛', shootCategory: 'group' }))
+    const o = await loadOverviewStats(NOW)
+    expect(o.modelCount).toBe(2)
+    expect(o.soloModelCount).toBe(1)
+    expect(o.months).toEqual([
+      { month: '2026-03', shootCount: 1, plannedCount: 0 },
+      { month: '2026-01', shootCount: 2, plannedCount: 0 },
+    ])
   })
 })

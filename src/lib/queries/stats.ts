@@ -305,3 +305,50 @@ export function buildDashboardCharts(
     modelTotal: ranked.length,
   }
 }
+
+/** 全体情報。通算の数と、月ごとの撮影回数 */
+export interface OverviewStats {
+  /** 通算撮影モデル数。撮影したモデルの人数（同じモデルは1人） */
+  modelCount: number
+  /** 通算個撮モデル数。個撮を撮影したモデルの人数 */
+  soloModelCount: number
+  /** 通算利用撮影回数。撮影会マスタに紐づく撮影イベントの数（撮影会利用回数の合計） */
+  useCount: number
+  /** 撮影のある月（新しい月から）。予定だけの月も含む */
+  months: { month: string; shootCount: number; plannedCount: number }[]
+}
+
+export async function loadOverviewStats(now: Date = new Date()): Promise<OverviewStats> {
+  const [records, upcoming] = await Promise.all([loadShootArchive(now), loadUpcomingShoots(now)])
+  return buildOverviewStats(records, upcoming)
+}
+
+export function buildOverviewStats(records: ShootRecord[], upcoming: ShootRecord[]): OverviewStats {
+  const models = new Set<string>()
+  const soloModels = new Set<string>()
+  const uses = new Set<string>()
+  const months = new Map<string, { events: Set<string>; planned: Set<string> }>()
+  const bucket = (date: string) => {
+    const key = date.slice(0, 7)
+    let b = months.get(key)
+    if (!b) months.set(key, (b = { events: new Set(), planned: new Set() }))
+    return b
+  }
+  for (const r of records) {
+    r.modelIds.forEach((id) => {
+      models.add(id)
+      if (r.shootCategory === 'solo') soloModels.add(id)
+    })
+    if (r.organizerId) uses.add(r.eventKey)
+    bucket(r.shootDate).events.add(r.eventKey)
+  }
+  for (const r of upcoming) bucket(r.shootDate).planned.add(r.eventKey)
+  return {
+    modelCount: models.size,
+    soloModelCount: soloModels.size,
+    useCount: uses.size,
+    months: [...months]
+      .map(([month, b]) => ({ month, shootCount: b.events.size, plannedCount: b.planned.size }))
+      .sort((a, b) => b.month.localeCompare(a.month)),
+  }
+}
