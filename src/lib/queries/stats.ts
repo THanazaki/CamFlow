@@ -352,3 +352,59 @@ export function buildOverviewStats(records: ShootRecord[], upcoming: ShootRecord
       .sort((a, b) => b.month.localeCompare(a.month)),
   }
 }
+
+/** 撮影料情報の内訳1件 */
+export interface FeeBreakdownItem {
+  source: ShootRecord['source']
+  id: string
+  title: string
+  shootDate: string
+  paymentTiming: ShootRecord['paymentTiming']
+  paymentDate: string | null
+  amount: number
+  /** 確定済みでまだ撮影日時になっていない撮影 */
+  planned: boolean
+}
+
+/** 撮影料情報の1か月分。月は撮影料を支払う月（feeMonth） */
+export interface FeeMonthStat {
+  month: string
+  total: number
+  /** 撮影済みの分 */
+  actual: number
+  /** 予定の分 */
+  planned: number
+  items: FeeBreakdownItem[]
+}
+
+export async function loadFeeStats(now: Date = new Date()): Promise<FeeMonthStat[]> {
+  const [records, upcoming] = await Promise.all([loadShootArchive(now), loadUpcomingShoots(now)])
+  return buildFeeStats(records, upcoming)
+}
+
+/** 撮影料が0円の撮影は出さない。月は新しい方から */
+export function buildFeeStats(records: ShootRecord[], upcoming: ShootRecord[]): FeeMonthStat[] {
+  const months = new Map<string, FeeMonthStat>()
+  const add = (r: ShootRecord, planned: boolean) => {
+    if (r.shootFee <= 0) return
+    const month = feeMonth(r)!
+    let m = months.get(month)
+    if (!m) months.set(month, (m = { month, total: 0, actual: 0, planned: 0, items: [] }))
+    m.total += r.shootFee
+    m[planned ? 'planned' : 'actual'] += r.shootFee
+    m.items.push({
+      source: r.source,
+      id: r.id,
+      title: r.eventName ?? r.title,
+      shootDate: r.shootDate,
+      paymentTiming: r.paymentTiming,
+      paymentDate: r.paymentDate,
+      amount: r.shootFee,
+      planned,
+    })
+  }
+  records.forEach((r) => add(r, false))
+  upcoming.forEach((r) => add(r, true))
+  for (const m of months.values()) m.items.sort((a, b) => a.shootDate.localeCompare(b.shootDate))
+  return [...months.values()].sort((a, b) => b.month.localeCompare(a.month))
+}

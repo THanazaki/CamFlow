@@ -42,7 +42,7 @@
   モデル別情報              /stats/models
   撮影会別情報              /stats/organizers
   全体情報                  /stats/overview
-  撮影料情報                /stats/fees（準備中）
+  撮影料情報                /stats/fees
 マスタ管理 ▾
   モデルマスタ              /masters/models
   撮影会マスタ              /masters/organizers

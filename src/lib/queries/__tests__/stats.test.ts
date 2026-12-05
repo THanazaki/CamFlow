@@ -4,7 +4,7 @@ import { createShootHistory, type ShootHistoryInput } from '@/lib/actions/archiv
 import { confirmShoot, type ShootConfirmInput } from '@/lib/actions/shoots'
 import { db } from '@/lib/db'
 import type { ShootRecord } from '@/lib/queries/archives'
-import { chartMonths, feeMonth, loadDashboardCharts, loadHistoryStats, loadOverviewStats } from '@/lib/queries/stats'
+import { chartMonths, feeMonth, loadDashboardCharts, loadHistoryStats, loadFeeStats, loadOverviewStats } from '@/lib/queries/stats'
 import { createRow, softDeleteRow } from '@/lib/sync/mutations'
 
 const USER = '11111111-1111-4111-8111-111111111111'
@@ -289,6 +289,19 @@ describe('全体情報', () => {
     expect(o.months).toEqual([
       { month: '2026-03', shootCount: 1, plannedCount: 0 },
       { month: '2026-01', shootCount: 2, plannedCount: 0 },
+    ])
+  })
+})
+
+describe('撮影料情報', () => {
+  it('撮影料を支払う月ごとに合計と内訳を出す。0円は出さない', async () => {
+    await confirmShoot(USER, confirmation({ eventName: 'A', shootDate: '2026-03-01', paymentTiming: 'in_advance', paymentDate: '2026-02-20', shootFee: '5000' }))
+    await confirmShoot(USER, confirmation({ eventName: 'B', shootDate: '2026-03-05', paymentTiming: 'on_the_day', shootFee: '3000' }))
+    await confirmShoot(USER, confirmation({ eventName: 'C', shootDate: '2026-03-07' }))
+    const fees = await loadFeeStats(NOW)
+    expect(fees.map((m) => [m.month, m.total, m.items.map((i) => i.title)])).toEqual([
+      ['2026-03', 3000, ['B']],
+      ['2026-02', 5000, ['A']],
     ])
   })
 })
