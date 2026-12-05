@@ -244,6 +244,7 @@ export async function confirmShoot(
     ...prepared.sessionValues,
     // 予約が通った、または予約を通さず確定した撮影
     status: 'confirmed' as const,
+    confirmed_at: new Date().toISOString(),
   }
 
   // ── 予約から確定する ─────────────────────────────────────

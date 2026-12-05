@@ -58,6 +58,8 @@ export interface ShootRecord {
   shootFee: number
   paymentTiming: FeePaymentTiming | null
   paymentDate: string | null
+  /** 確定情報を登録した日時。古い行で無ければ session の更新日時 */
+  confirmedAt: string | null
   costumeOptions: string | null
   shootingMethodOptions: string | null
 }
@@ -221,6 +223,7 @@ function fromSlot(
     shootFee: Number(slot.booking_fee ?? 0),
     paymentTiming: slot.fee_payment_timing ?? null,
     paymentDate: slot.fee_payment_date ?? null,
+    confirmedAt: session.confirmed_at ?? session.updated_at ?? null,
     costumeOptions: slot.costume_options ?? null,
     shootingMethodOptions: slot.shooting_method_options ?? null,
   }
@@ -262,6 +265,7 @@ function fromHistory(
     shootFee: 0,
     paymentTiming: null,
     paymentDate: null,
+    confirmedAt: null,
     costumeOptions: null,
     shootingMethodOptions: null,
   }

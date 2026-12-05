@@ -85,7 +85,7 @@ export function DashboardBarCharts({ charts }: { charts: DashboardCharts }) {
         />
       </ChartCard>
 
-      <ChartCard title="撮影料" note={`${period} / 月ごとの合計`}>
+      <ChartCard title="撮影料" note={`${period} / 支払月ごとの合計`}>
         <Legend />
         <MonthlyBars
           data={charts.months.map((m) => ({ month: m.month, value: m.fee, planned: m.plannedFee }))}

@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createShootHistory, type ShootHistoryInput } from '@/lib/actions/archives'
 import { confirmShoot, type ShootConfirmInput } from '@/lib/actions/shoots'
 import { db } from '@/lib/db'
-import { chartMonths, loadDashboardCharts, loadHistoryStats } from '@/lib/queries/stats'
+import type { ShootRecord } from '@/lib/queries/archives'
+import { chartMonths, feeMonth, loadDashboardCharts, loadHistoryStats } from '@/lib/queries/stats'
 import { createRow, softDeleteRow } from '@/lib/sync/mutations'
 
 const USER = '11111111-1111-4111-8111-111111111111'
@@ -258,5 +259,21 @@ describe('ダッシュボードのグラフ', () => {
     expect(by('2026-05')).toMatchObject({ shootCount: 1, plannedCount: 0 })
     expect(by('2026-07')).toMatchObject({ shootCount: 0, plannedCount: 1, plannedFee: 8000, fee: 0 })
     expect(charts.models).toMatchObject([{ name: '葵', shootCount: 1, plannedCount: 1 }])
+  })
+})
+
+describe('撮影料グラフの月', () => {
+  const rec = (o: Partial<ShootRecord>) =>
+    ({ shootDate: '2026-03-20', paymentTiming: null, paymentDate: null, confirmedAt: null, ...o }) as ShootRecord
+
+  it('支払済みは確定情報を登録した月、事前は支払日の月、当日は撮影日の月', () => {
+    expect(feeMonth(rec({ paymentTiming: 'paid', confirmedAt: '2026-01-15T10:00:00' }))).toBe('2026-01')
+    expect(feeMonth(rec({ paymentTiming: 'in_advance', paymentDate: '2026-02-28' }))).toBe('2026-02')
+    expect(feeMonth(rec({ paymentTiming: 'on_the_day' }))).toBe('2026-03')
+  })
+
+  it('事前で支払日が無い・支払済みで登録日時が無いときは撮影日の月', () => {
+    expect(feeMonth(rec({ paymentTiming: 'in_advance' }))).toBe('2026-03')
+    expect(feeMonth(rec({ paymentTiming: 'paid' }))).toBe('2026-03')
   })
 })

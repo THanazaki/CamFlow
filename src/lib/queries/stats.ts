@@ -224,6 +224,25 @@ export async function loadDashboardCharts(now: Date = new Date()): Promise<Dashb
   return buildDashboardCharts(records, upcoming, now)
 }
 
+/**
+ * 撮影料を数える月（YYYY-MM）。支払済みは確定情報を登録した月、事前は支払日の月、
+ * 当日と未選択は撮影日の月。事前で支払日が未入力のときも撮影日の月にする
+ */
+export function feeMonth(record: ShootRecord): string | null {
+  const date =
+    record.paymentTiming === 'paid'
+      ? (record.confirmedAt ? toLocalDate(record.confirmedAt) : record.shootDate)
+      : record.paymentTiming === 'in_advance' && record.paymentDate
+        ? record.paymentDate
+        : record.shootDate
+  return date.slice(0, 7)
+}
+
+function toLocalDate(iso: string): string {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export function buildDashboardCharts(
   records: ShootRecord[],
   upcoming: ShootRecord[],
@@ -241,14 +260,12 @@ export function buildDashboardCharts(
 
   const add = (record: ShootRecord, planned: boolean) => {
     const bucket = buckets.get(record.shootDate.slice(0, 7))
+    // 撮影料は支払う月に数える（撮影回数は撮影日の月）
+    const feeBucket = buckets.get(feeMonth(record) ?? '')
+    if (feeBucket) feeBucket[planned ? 'plannedFee' : 'fee'] += record.shootFee
     if (!bucket) return
-    if (planned) {
-      bucket.plannedEvents.add(record.eventKey)
-      bucket.plannedFee += record.shootFee
-    } else {
-      bucket.events.add(record.eventKey)
-      bucket.fee += record.shootFee
-    }
+    if (planned) bucket.plannedEvents.add(record.eventKey)
+    else bucket.events.add(record.eventKey)
     record.modelIds.forEach((id, i) => {
       let m = models.get(id)
       if (!m) {
