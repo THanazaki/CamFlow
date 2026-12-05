@@ -39,9 +39,9 @@
   過去撮影一覧              /archives/list
   撮影情報検索              /archives/search
 統計情報 ▾
+  全体情報                  /stats/overview
   モデル別情報              /stats/models
   撮影会別情報              /stats/organizers
-  全体情報                  /stats/overview
   撮影料情報                /stats/fees
 マスタ管理 ▾
   モデルマスタ              /masters/models
