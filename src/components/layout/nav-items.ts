@@ -47,6 +47,8 @@ export const NAV_ITEMS: NavItem[] = [
     children: [
       { href: '/stats/models', label: 'モデル別情報', ready: true },
       { href: '/stats/organizers', label: '撮影会別情報', ready: true },
+      { href: '/stats/overview', label: '全体情報', ready: false },
+      { href: '/stats/fees', label: '撮影料情報', ready: false },
     ],
   },
   {
