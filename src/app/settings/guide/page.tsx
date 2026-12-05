@@ -347,7 +347,7 @@ export default function GuidePage() {
         </p>
         <p>
           <ScreenLink href="/stats/overview">全体情報</ScreenLink>
-          では、通算の撮影モデル数・個撮モデル数・利用撮影回数（撮影会を入力した撮影の回数）と、月ごとの撮影回数を確認できます。
+          では、通算の撮影モデル数・個撮モデル数・利用撮影会数・利用撮影回数（撮影会を入力した撮影の回数）と、月ごとの撮影回数を確認できます。
         </p>
         <p>
           <ScreenLink href="/stats/fees">撮影料情報</ScreenLink>

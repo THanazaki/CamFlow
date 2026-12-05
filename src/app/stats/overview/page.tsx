@@ -20,9 +20,10 @@ export default function OverviewStatsPage() {
         <p className="text-muted text-sm">読み込み中…</p>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Tile label="通算撮影モデル数" value={stats.modelCount} unit="人" />
             <Tile label="通算個撮モデル数" value={stats.soloModelCount} unit="人" />
+            <Tile label="利用撮影会数" value={stats.organizerCount} unit="団体" />
             <Tile label="通算利用撮影回数" value={stats.useCount} unit="回" />
           </div>
 

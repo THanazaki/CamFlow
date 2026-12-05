@@ -314,6 +314,8 @@ export interface OverviewStats {
   soloModelCount: number
   /** 通算利用撮影回数。撮影会マスタに紐づく撮影イベントの数（撮影会利用回数の合計） */
   useCount: number
+  /** 利用した撮影会の数。撮影会マスタに紐づく撮影が1回以上ある撮影会（撮影済みのみ） */
+  organizerCount: number
   /** 撮影のある月（新しい月から）。予定だけの月も含む */
   months: { month: string; shootCount: number; plannedCount: number }[]
 }
@@ -327,6 +329,7 @@ export function buildOverviewStats(records: ShootRecord[], upcoming: ShootRecord
   const models = new Set<string>()
   const soloModels = new Set<string>()
   const uses = new Set<string>()
+  const organizers = new Set<string>()
   const months = new Map<string, { events: Set<string>; planned: Set<string> }>()
   const bucket = (date: string) => {
     const key = date.slice(0, 7)
@@ -339,7 +342,10 @@ export function buildOverviewStats(records: ShootRecord[], upcoming: ShootRecord
       models.add(id)
       if (r.shootCategory === 'solo') soloModels.add(id)
     })
-    if (r.organizerId) uses.add(r.eventKey)
+    if (r.organizerId) {
+      uses.add(r.eventKey)
+      organizers.add(r.organizerId)
+    }
     bucket(r.shootDate).events.add(r.eventKey)
   }
   for (const r of upcoming) bucket(r.shootDate).planned.add(r.eventKey)
@@ -347,6 +353,7 @@ export function buildOverviewStats(records: ShootRecord[], upcoming: ShootRecord
     modelCount: models.size,
     soloModelCount: soloModels.size,
     useCount: uses.size,
+    organizerCount: organizers.size,
     months: [...months]
       .map(([month, b]) => ({ month, shootCount: b.events.size, plannedCount: b.planned.size }))
       .sort((a, b) => b.month.localeCompare(a.month)),

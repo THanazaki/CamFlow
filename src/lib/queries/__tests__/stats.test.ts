@@ -286,10 +286,12 @@ describe('全体情報', () => {
     const o = await loadOverviewStats(NOW)
     expect(o.modelCount).toBe(2)
     expect(o.soloModelCount).toBe(1)
-    expect(o.months).toEqual([
-      { month: '2026-03', shootCount: 1, plannedCount: 0 },
-      { month: '2026-01', shootCount: 2, plannedCount: 0 },
-    ])
+    expect(o.organizerCount).toBe(0)
+    await createShootHistory(USER, history({ shootDate: '2026-02-01', eventName: 'ひかり撮影会' }))
+    await createShootHistory(USER, history({ shootDate: '2026-02-08', eventName: 'ひかり撮影会' }))
+    expect((await loadOverviewStats(NOW)).organizerCount).toBe(1)
+    expect((await loadOverviewStats(NOW)).useCount).toBe(2)
+    expect((await loadOverviewStats(NOW)).months.map((m) => m.month)).toEqual(['2026-03', '2026-02', '2026-01'])
   })
 })
 
