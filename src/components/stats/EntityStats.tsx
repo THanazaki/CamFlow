@@ -8,7 +8,7 @@ import { FirstYearList } from "@/components/stats/FirstYearList";
 import { StatsTable } from "@/components/stats/StatsTable";
 import { loadHistoryStats } from "@/lib/queries/stats";
 
-type Tab = "ranking" | "history" | "firstYear";
+type Tab = "ranking" | "modelCount" | "history" | "firstYear";
 
 /** 画面ごとのタブ。モデル別情報は個撮回数・50音・初撮影年、撮影会別情報は個撮回数・50音・初利用日 */
 const TABS: Record<StatsKind, { key: Tab; label: string }[]> = {
@@ -19,6 +19,7 @@ const TABS: Record<StatsKind, { key: Tab; label: string }[]> = {
   ],
   organizers: [
     { key: "ranking", label: "個撮回数" },
+    { key: "modelCount", label: "撮影モデル数" },
     { key: "history", label: "50音" },
     { key: "firstYear", label: "初利用日" },
   ],
@@ -76,6 +77,8 @@ export function EntityStats({ kind }: { kind: StatsKind }) {
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
           {tab === "ranking" ? (
             <RankingList kind={kind} stats={stats} />
+          ) : tab === "modelCount" ? (
+            <RankingList kind={kind} stats={stats} metric="models" />
           ) : tab === "firstYear" ? (
             kind === "models" ? (
               <FirstYearList

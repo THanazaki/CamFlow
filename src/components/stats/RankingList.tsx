@@ -9,12 +9,27 @@ export type StatsKind = "models" | "organizers";
 export function RankingList({
   kind,
   stats,
+  metric = "solo",
 }: {
   kind: StatsKind;
   stats: HistoryStats;
+  /** 並べる数。"models" は撮影会別だけ（撮影したモデルの人数） */
+  metric?: "solo" | "models";
 }) {
-  const rows =
-    kind === "models"
+  const byModels = kind === "organizers" && metric === "models";
+  const rows = byModels
+    ? rankBy(stats.organizers, (o) => o.modelCount, Infinity).map((r) => ({
+        id: r.item.id,
+        rank: r.rank,
+        name: r.item.name,
+        count: r.item.modelCount,
+        lastDate: r.item.lastDate,
+        extras: [
+          { label: "撮影会利用回数", value: r.item.useCount },
+          { label: "個撮回数", value: r.item.soloCount },
+        ],
+      }))
+    : kind === "models"
       ? rankBy(stats.models, (m) => m.soloCount, Infinity).map((r) => ({
           id: r.item.id,
           rank: r.rank,
@@ -35,19 +50,20 @@ export function RankingList({
             { label: "撮影モデル数", value: r.item.modelCount },
           ],
         }));
-  const unit = "個撮回数";
+  const unit = byModels ? "撮影モデル数" : "個撮回数";
 
   return (
     <section aria-label="ランキング" className="space-y-3">
       <p className="text-muted text-xs">
-        個撮の回数が多い順に、個撮の実績がある
-        {kind === "models" ? "モデル" : "撮影会"}
-        をすべて表示します（撮影予定は含めません）。同じ数は同順位です。
+        {byModels
+          ? "撮影したモデルの人数が多い順に、撮影実績のある撮影会をすべて表示します（撮影予定は含めません）。同じ数は同順位です。"
+          : `個撮の回数が多い順に、個撮の実績がある${kind === "models" ? "モデル" : "撮影会"}をすべて表示します（撮影予定は含めません）。同じ数は同順位です。`}
       </p>
       {rows.length === 0 ? (
         <div className="border-border text-muted rounded-lg border border-dashed p-8 text-center text-sm">
-          個撮の実績のある{kind === "models" ? "モデル" : "撮影会"}
-          はまだありません
+          {byModels
+            ? "撮影実績のある撮影会はまだありません"
+            : `個撮の実績のある${kind === "models" ? "モデル" : "撮影会"}はまだありません`}
         </div>
       ) : (
         <ol className="bg-surface border-border divide-border divide-y rounded-lg border">
