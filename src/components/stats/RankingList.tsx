@@ -32,6 +32,7 @@ export function RankingList({
           extras: [
             { label: "撮影会利用回数", value: r.item.useCount },
             { label: "撮影会利用予定回数", value: r.item.plannedUseCount },
+            { label: "撮影モデル数", value: r.item.modelCount },
           ],
         }));
   const unit = "個撮回数";
