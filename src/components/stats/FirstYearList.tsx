@@ -28,6 +28,7 @@ export function FirstYearList({
   emptyText,
   title,
   yearTabs = false,
+  onSelect,
 }: {
   items: FirstYearItem[];
   /** 「初撮影」「初利用」 */
@@ -37,6 +38,7 @@ export function FirstYearList({
   title: string;
   /** true なら年をタブで切り替え、選んだ年だけを出す（既定は全部の年を縦に並べる） */
   yearTabs?: boolean;
+  onSelect?: (e: { id: string; name: string }) => void;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const groups = new Map<string, FirstYearItem[]>();
@@ -109,9 +111,13 @@ export function FirstYearList({
                 className="flex items-center gap-3 px-4 py-3 text-sm"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium break-words">
+                  <button
+                    type="button"
+                    onClick={() => onSelect?.({ id: m.id, name: m.name })}
+                    className="text-navy-700 dark:text-navy-200 block text-left font-medium break-words underline-offset-2 hover:underline"
+                  >
                     {m.name}
-                  </span>
+                  </button>
                   <span className="text-muted block text-xs tabular-nums">
                     {dateLabel} {m.firstDate ?? "—"}
                   </span>

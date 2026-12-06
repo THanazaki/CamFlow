@@ -415,3 +415,64 @@ export function buildFeeStats(records: ShootRecord[], upcoming: ShootRecord[]): 
   for (const m of months.values()) m.items.sort((a, b) => a.shootDate.localeCompare(b.shootDate))
   return [...months.values()].sort((a, b) => b.month.localeCompare(a.month))
 }
+
+/** モデル別情報で名前を押したときの、そのモデルの撮影。撮影日の新しい順（予定は古い順） */
+export interface ModelShoots {
+  past: ShootRecord[]
+  upcoming: ShootRecord[]
+}
+
+export async function loadModelShoots(modelId: string, now: Date = new Date()): Promise<ModelShoots> {
+  const [records, upcoming] = await Promise.all([loadShootArchive(now), loadUpcomingShoots(now)])
+  const mine = (r: ShootRecord) => r.modelIds.includes(modelId)
+  return { past: records.filter(mine), upcoming: upcoming.filter(mine) }
+}
+
+/** 撮影会別情報で名前を押したときの、その撮影会で撮影したモデル */
+export interface OrganizerModel {
+  id: string
+  name: string
+  /** 撮影回数。その撮影会の撮影イベントの数（同じイベントの枠は1回） */
+  shootCount: number
+  plannedCount: number
+  lastDate: string | null
+}
+
+export async function loadOrganizerModels(
+  organizerId: string,
+  now: Date = new Date(),
+): Promise<OrganizerModel[]> {
+  const [records, upcoming] = await Promise.all([loadShootArchive(now), loadUpcomingShoots(now)])
+  return buildOrganizerModels(organizerId, records, upcoming)
+}
+
+export function buildOrganizerModels(
+  organizerId: string,
+  records: ShootRecord[],
+  upcoming: ShootRecord[],
+): OrganizerModel[] {
+  const map = new Map<string, OrganizerModel & { events: Set<string>; planned: Set<string> }>()
+  const entry = (id: string, name: string) => {
+    let e = map.get(id)
+    if (!e) {
+      e = { id, name, shootCount: 0, plannedCount: 0, lastDate: null, events: new Set(), planned: new Set() }
+      map.set(id, e)
+    }
+    return e
+  }
+  for (const r of records) {
+    if (r.organizerId !== organizerId) continue
+    r.modelIds.forEach((id, i) => {
+      const e = entry(id, r.currentModelNames[i])
+      e.events.add(r.eventKey)
+      if (!e.lastDate || r.shootDate > e.lastDate) e.lastDate = r.shootDate
+    })
+  }
+  for (const r of upcoming) {
+    if (r.organizerId !== organizerId) continue
+    r.modelIds.forEach((id, i) => entry(id, r.currentModelNames[i]).planned.add(r.eventKey))
+  }
+  return [...map.values()]
+    .map(({ events, planned, ...e }) => ({ ...e, shootCount: events.size, plannedCount: planned.size }))
+    .sort((a, b) => b.shootCount - a.shootCount || a.name.localeCompare(b.name, 'ja'))
+}

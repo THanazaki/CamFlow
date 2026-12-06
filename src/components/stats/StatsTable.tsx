@@ -10,6 +10,7 @@ export function StatsTable({
   rows,
   emptyText,
   showDates = true,
+  onSelect,
 }: {
   title: string;
   hint?: string;
@@ -26,6 +27,7 @@ export function StatsTable({
   emptyText: string;
   /** false なら初日・最新日の列を出さない（columns は名前 → 件数の列だけ） */
   showDates?: boolean;
+  onSelect?: (e: { id: string; name: string }) => void;
 }) {
   const countLabels = showDates ? columns.slice(1, -2) : columns.slice(1);
   const [firstLabel, lastLabel] = showDates ? columns.slice(-2) : [];
@@ -50,9 +52,13 @@ export function StatsTable({
                     key={row.id}
                     className="bg-surface border-border rounded-lg border px-4 py-3"
                   >
-                    <span className="block font-medium break-words">
+                    <button
+                      type="button"
+                      onClick={() => onSelect?.({ id: row.id, name: row.name })}
+                      className="text-navy-700 dark:text-navy-200 block text-left font-medium break-words underline-offset-2 hover:underline"
+                    >
                       {row.name}
-                    </span>
+                    </button>
                     <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs tabular-nums">
                       {countLabels.map((label, i) => (
                         <div key={label} className="flex justify-between gap-2">
@@ -114,7 +120,13 @@ export function StatsTable({
                     {rows.map((row) => (
                       <tr key={row.id}>
                         <td className="px-4 py-3 font-medium break-words">
-                          {row.name}
+                          <button
+                            type="button"
+                            onClick={() => onSelect?.({ id: row.id, name: row.name })}
+                            className="text-navy-700 dark:text-navy-200 text-left underline-offset-2 hover:underline"
+                          >
+                            {row.name}
+                          </button>
                         </td>
                         {row.counts.map((n, i) => (
                           <td

@@ -5,6 +5,10 @@ import { useState } from "react";
 
 import { RankingList, type StatsKind } from "@/components/stats/RankingList";
 import { FirstYearList } from "@/components/stats/FirstYearList";
+import {
+  EntityDetailDialog,
+  type SelectedEntity,
+} from "@/components/stats/EntityDetailDialog";
 import { StatsTable } from "@/components/stats/StatsTable";
 import { loadHistoryStats } from "@/lib/queries/stats";
 
@@ -34,6 +38,7 @@ const TITLES: Record<StatsKind, string> = {
 export function EntityStats({ kind }: { kind: StatsKind }) {
   const stats = useLiveQuery(() => loadHistoryStats(), [], null);
   const [tab, setTab] = useState<Tab>("ranking");
+  const [selected, setSelected] = useState<SelectedEntity | null>(null);
 
   return (
     <div className="space-y-6">
@@ -76,12 +81,18 @@ export function EntityStats({ kind }: { kind: StatsKind }) {
       ) : (
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
           {tab === "ranking" ? (
-            <RankingList kind={kind} stats={stats} />
+            <RankingList kind={kind} stats={stats} onSelect={setSelected} />
           ) : tab === "modelCount" ? (
-            <RankingList kind={kind} stats={stats} metric="models" />
+            <RankingList
+              kind={kind}
+              stats={stats}
+              metric="models"
+              onSelect={setSelected}
+            />
           ) : tab === "firstYear" ? (
             kind === "models" ? (
               <FirstYearList
+                onSelect={setSelected}
                 title="初撮影年"
                 yearTabs
                 dateLabel="初撮影"
@@ -96,6 +107,7 @@ export function EntityStats({ kind }: { kind: StatsKind }) {
               />
             ) : (
               <FirstYearList
+                onSelect={setSelected}
                 title="初利用日"
                 dateLabel="初利用"
                 countLabel="撮影会利用回数"
@@ -111,6 +123,7 @@ export function EntityStats({ kind }: { kind: StatsKind }) {
             )
           ) : kind === "models" ? (
             <StatsTable
+              onSelect={setSelected}
               title="50音"
               columns={[
                 "モデル名",
@@ -131,6 +144,7 @@ export function EntityStats({ kind }: { kind: StatsKind }) {
             />
           ) : (
             <StatsTable
+              onSelect={setSelected}
               title="50音"
               hint="撮影会名を入力した撮影だけを集計します"
               showDates={false}
@@ -160,6 +174,13 @@ export function EntityStats({ kind }: { kind: StatsKind }) {
             />
           )}
         </div>
+      )}
+      {selected && (
+        <EntityDetailDialog
+          kind={kind}
+          entity={selected}
+          onClose={() => setSelected(null)}
+        />
       )}
     </div>
   );

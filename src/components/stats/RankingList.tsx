@@ -10,11 +10,13 @@ export function RankingList({
   kind,
   stats,
   metric = "solo",
+  onSelect,
 }: {
   kind: StatsKind;
   stats: HistoryStats;
   /** 並べる数。"models" は撮影会別だけ（撮影したモデルの人数） */
   metric?: "solo" | "models";
+  onSelect?: (e: { id: string; name: string }) => void;
 }) {
   const byModels = kind === "organizers" && metric === "models";
   const rows = byModels
@@ -82,9 +84,13 @@ export function RankingList({
                 {row.rank}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block font-medium break-words sm:truncate">
+                <button
+                  type="button"
+                  onClick={() => onSelect?.({ id: row.id, name: row.name })}
+                  className="text-navy-700 dark:text-navy-200 block max-w-full text-left font-medium break-words underline-offset-2 hover:underline sm:truncate"
+                >
                   {row.name}
-                </span>
+                </button>
                 <span className="text-muted block text-xs tabular-nums">
                   最新 {row.lastDate ?? "—"}
                 </span>
