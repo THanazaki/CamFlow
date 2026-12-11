@@ -204,8 +204,8 @@ function ReservationCard({ row, nowMs }: { row: ReservationRow; nowMs: number | 
           >
             削除
           </button>
-          {/* 受付開始が未入力の予約は、いつ受け付けるか分からないので最初から出す */}
-          {(open || row.failed || opensMs === null) && (
+          {/* 予約開始日時が未入力の予約には出さない。入力済みで、その日時を過ぎたものだけ出す */}
+          {opensMs !== null && (open || row.failed) && (
             <span className="flex gap-2">
               <button
                 type="button"
